@@ -6,8 +6,8 @@ function makeHost() {
   const calls = []
   return {
     calls,
-    async newSession(key) {
-      calls.push(['newSession', key])
+    async newSession(key, message) {
+      calls.push(['newSession', key, message && message.senderOpenId])
     },
     async stopTurn(key) {
       calls.push(['stopTurn', key])
@@ -40,8 +40,8 @@ test('/help 返回说明', async () => {
 
 test('/new 结束当前会话', async () => {
   const host = makeHost()
-  const result = await executeCommand(host, { chatId: 'oc_1' }, 'oc_1', { name: 'new', args: '' })
-  assert.deepEqual(host.calls, [['newSession', 'oc_1']])
+  const result = await executeCommand(host, { chatId: 'oc_1', senderOpenId: 'ou_b' }, 'oc_1', { name: 'new', args: '' })
+  assert.deepEqual(host.calls, [['newSession', 'oc_1', 'ou_b']])
   assert.ok(result.reply.includes('新会话'))
 })
 

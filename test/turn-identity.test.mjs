@@ -41,8 +41,14 @@ test('注销时还原之前注册的值；非函数不注册', () => {
 
 const KEY = 'oc_g'
 
-function fakeBridge(agent, scope = 'user', key = KEY) {
+function fakeBridge(agent, scope = 'user', key = KEY, entries = new Map()) {
   const bridge = Object.create(FeishuBridge.prototype)
+  bridge.store = {
+    sets: [],
+    get: (k) => entries.get(k),
+    async set(k, value) { this.sets.push([k, value]) },
+  }
+  bridge.pendingOwners = new Map()
   bridge.turns = new Map()
   bridge.expectTurn = new Map()
   bridge.initiators = new Map()
@@ -101,19 +107,44 @@ test('identityOf：轮次中途的后续消息不改发起人，上一轮结束�
   assert.equal(bridge.identityOf(agent).userId, 'u_b')
 })
 
-test('identityOf：共享群会话（scope=chat）返回空身份，保留 chat 信息', () => {
+const OWNER_A = { userId: 'u_a', openId: 'ou_u_a', unionId: 'on_u_a', name: '张三' }
+
+test('identityOf：共享群会话返回会话主人，与本轮发送人无关', () => {
   const agent = {}
-  const bridge = fakeBridge(agent, 'chat')
-  start(bridge, turnOf('u_a', 'group'))
+  const bridge = fakeBridge(agent, 'chat', KEY, new Map([[KEY, { sessionId: 's1', cwd: '', owner: OWNER_A }]]))
+  start(bridge, turnOf('u_b', 'group'))
   assert.deepEqual(bridge.identityOf(agent), {
-    userId: '',
-    openId: '',
-    unionId: '',
-    senderName: '',
+    userId: 'u_a',
+    openId: 'ou_u_a',
+    unionId: 'on_u_a',
+    senderName: '张三',
     chatId: KEY,
     chatType: 'group',
     sessionId: 's1',
   })
+})
+
+test('identityOf：共享群会话条目无主人 -> 空身份', () => {
+  const empty = { userId: '', openId: '', unionId: '', name: '' }
+  for (const entries of [new Map([[KEY, { sessionId: 's1', cwd: '', owner: empty }]]), new Map()]) {
+    const agent = {}
+    const bridge = fakeBridge(agent, 'chat', KEY, entries)
+    start(bridge, turnOf('u_b', 'group'))
+    const identity = bridge.identityOf(agent)
+    assert.equal(identity.userId, '')
+    assert.equal(identity.openId, '')
+    assert.equal(identity.chatId, KEY)
+  }
+})
+
+test('identityOf：主人只有 open_id', () => {
+  const agent = {}
+  const owner = { userId: '', openId: 'ou_x', unionId: '', name: '' }
+  const bridge = fakeBridge(agent, 'chat', KEY, new Map([[KEY, { sessionId: 's1', cwd: '', owner }]]))
+  start(bridge, turnOf('u_b', 'group'))
+  const identity = bridge.identityOf(agent)
+  assert.equal(identity.userId, '')
+  assert.equal(identity.openId, 'ou_x')
 })
 
 test('identityOf：p2p 在任何 scope 下都返回本人；chatType 只映射 p2p/group', () => {
@@ -152,6 +183,30 @@ test('newSession 清除发起人记录', async () => {
   bridge.agents.destroy = async () => {}
   await bridge.newSession(KEY)
   assert.equal(bridge.initiators.has(KEY), false)
+})
+
+function resettable(bridge) {
+  bridge.questions = { cancel() {} }
+  bridge.cards = new Map()
+  bridge.liveCards = new Set()
+  bridge.settleReactions = () => {}
+  bridge.agents.destroy = async () => {}
+  return bridge
+}
+
+test('newSession 后下一次新建会话的主人是执行者', async () => {
+  const bridge = resettable(fakeBridge({}, 'chat'))
+  bridge.resolveSenderName = async (openId) => (openId === 'ou_b' ? '李四' : '')
+  await bridge.newSession(KEY, { senderUserId: 'u_b', senderOpenId: 'ou_b', senderUnionId: 'on_b' })
+  assert.deepEqual(bridge.pendingOwners.get(KEY), { userId: 'u_b', openId: 'ou_b', unionId: 'on_b', name: '李四' })
+})
+
+test('setWorkdir 保留主人', async () => {
+  const bridge = fakeBridge({}, 'chat', KEY, new Map([[KEY, { sessionId: 's1', cwd: '/a', owner: OWNER_A }]]))
+  await bridge.setWorkdir(KEY, '/b')
+  assert.equal(bridge.store.sets.length, 1)
+  assert.equal(bridge.store.sets[0][1].cwd, '/b')
+  assert.deepEqual(bridge.store.sets[0][1].owner, OWNER_A)
 })
 
 // ---- 会话键与 onEvent 路由 ----
@@ -267,4 +322,46 @@ test('停止按钮 scope=chat：保持上游行为，任何人可停', () => {
   const bridge = stopBridge('chat')
   bridge.onCardAction(click('ou_b'))
   assert.deepEqual(bridge.stopped, ['oc_g:u:ou_a'])
+})
+
+function processable(bridge, resolved) {
+  bridge.isAllowed = () => true
+  bridge.questions = { cancel() {}, pendingFor: () => false }
+  bridge.resolveSenderName = async (openId) => 'name-' + openId
+  bridge.withQuotedMessage = async (message) => message.text
+  bridge.ctx = { get: () => undefined }
+  bridge.trace = () => {}
+  bridge.armTurn = () => {}
+  bridge.cardFor = () => undefined
+  bridge.expectReaction = () => {}
+  bridge.log = { debug() {}, info() {}, warn() {}, error() {} }
+  bridge.agents.resolve = async (key, owner) => {
+    resolved.push([key, owner])
+    return { session: { id: 's1' }, followup() {} }
+  }
+  return bridge
+}
+
+function groupMessage(userId) {
+  return {
+    chatId: KEY, chatType: 'group', messageId: 'om_' + userId, threadId: '', text: 'hello',
+    senderOpenId: 'ou_' + userId, senderUserId: userId, senderUnionId: 'on_' + userId,
+  }
+}
+
+test('process：无待定主人时把发送人作为主人传给 resolve', async () => {
+  const resolved = []
+  const bridge = processable(fakeBridge({}, 'chat'), resolved)
+  await bridge.process(groupMessage('u_c'), KEY)
+  assert.deepEqual(resolved, [[KEY, { userId: 'u_c', openId: 'ou_u_c', unionId: 'on_u_c', name: 'name-ou_u_c' }]])
+})
+
+test('process：有待定主人时优先用它，用后清掉', async () => {
+  const resolved = []
+  const bridge = processable(fakeBridge({}, 'chat'), resolved)
+  const pending = { userId: 'u_b', openId: 'ou_b', unionId: 'on_b', name: '李四' }
+  bridge.pendingOwners.set(KEY, pending)
+  await bridge.process(groupMessage('u_c'), KEY)
+  assert.deepEqual(resolved, [[KEY, pending]])
+  assert.equal(bridge.pendingOwners.has(KEY), false)
 })
