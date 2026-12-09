@@ -240,3 +240,20 @@ test('extractItemText 兼容 msg_type + body.content 形态', () => {
   })
   assert.deepEqual(extractItemText(undefined), { messageType: '', text: '' })
 })
+
+test('normalizeEvent 带出发送人 user_id 与 union_id', () => {
+  const event = normalizeEvent(
+    textEvent({ sender: { sender_id: { open_id: 'ou_a', user_id: 'u_a', union_id: 'on_a' } } }),
+    { botOpenId: BOT, requireMentionInGroup: true },
+  )
+  assert.equal(event.kind, 'message')
+  assert.equal(event.senderOpenId, 'ou_a')
+  assert.equal(event.senderUserId, 'u_a')
+  assert.equal(event.senderUnionId, 'on_a')
+})
+
+test('normalizeEvent 缺 user_id/union_id 时为空串', () => {
+  const event = normalizeEvent(textEvent({}), { botOpenId: BOT, requireMentionInGroup: true })
+  assert.equal(event.senderUserId, '')
+  assert.equal(event.senderUnionId, '')
+})
