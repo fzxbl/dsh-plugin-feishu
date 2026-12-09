@@ -15,3 +15,44 @@ test('readAll 快照包含 store / postgresUrl', () => {
   }
   assert.ok(Object.keys(Config.dict).includes('store') && Object.keys(Config.dict).includes('postgresUrl'))
 })
+
+import { checkStoreConfig, setFatalHandler, startInstance } from '../lib/index.js'
+
+const quiet = () => ({ error() {}, warn() {}, info() {}, debug() {} })
+function harness(store, startImpl) {
+  const fatals = []
+  setFatalHandler((error) => fatals.push(error))
+  const statuses = new Map()
+  const spec = { key: 'k1', appId: 'cli_1' }
+  const instance = { start: startImpl }
+  const run = () => startInstance(instance, { store, spec, label: 'bot', scoped: quiet(), statuses })
+  return { fatals, statuses, run }
+}
+
+test('postgres：load 被拒 -> onFatal 被调用，状态置 error', async () => {
+  const h = harness('postgres', () => Promise.reject(new Error('pg down')))
+  await h.run()
+  assert.equal(h.fatals.length, 1)
+  assert.match(String(h.fatals[0]), /pg down/)
+  assert.equal(h.statuses.get('k1').state, 'error')
+})
+
+test('file：启动失败只记日志，不触发 onFatal', async () => {
+  const h = harness('file', () => Promise.reject(new Error('boom')))
+  await h.run()
+  assert.equal(h.fatals.length, 0)
+  assert.equal(h.statuses.size, 0)
+})
+
+test('postgres：成功启动不触发 onFatal', async () => {
+  const h = harness('postgres', () => Promise.resolve())
+  await h.run()
+  assert.equal(h.fatals.length, 0)
+})
+
+test('checkStoreConfig：postgres + 空 postgresUrl 在构造 bridge 前被拒', () => {
+  assert.ok(checkStoreConfig({ store: 'postgres', postgresUrl: '' }))
+  assert.ok(checkStoreConfig({ store: 'postgres', postgresUrl: '   ' }))
+  assert.equal(checkStoreConfig({ store: 'postgres', postgresUrl: 'postgres://x' }), undefined)
+  assert.equal(checkStoreConfig({ store: 'file', postgresUrl: '' }), undefined)
+})
