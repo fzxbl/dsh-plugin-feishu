@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { SessionStore } from '../lib/session-store.js'
+import { SessionStore, normalizeOwner } from '../lib/session-store.js'
 
 const silentLog = { debug() {}, info() {}, warn() {}, error() {} }
 
@@ -65,4 +65,33 @@ test('delete 会同步落盘', async () => {
 test('createSessionStore：store=postgres 且 appId 为空时拒绝（否则多机器人共用一个桶）', async () => {
   const { createSessionStore } = await import('../lib/session-store.js')
   assert.throws(() => createSessionStore({ store: 'postgres', postgresUrl: 'postgres://x', appId: '' }, console), /appId/)
+})
+
+const OWNER_A = { userId: 'u_a', openId: 'ou_a', unionId: 'on_a', name: '张三' }
+const NO_OWNER = { userId: '', openId: '', unionId: '', name: '' }
+
+test('主人随条目写入并被新实例读回', async () => {
+  const path = await makePath()
+  const first = new SessionStore(path, silentLog)
+  await first.load()
+  await first.set('oc_1', { sessionId: 's1', cwd: '/tmp', owner: OWNER_A })
+  const second = new SessionStore(path, silentLog)
+  await second.load()
+  assert.deepEqual(second.get('oc_1').owner, OWNER_A)
+})
+
+test('旧文件没有 owner 字段时读回空主人', async () => {
+  const path = await makePath()
+  const store = new SessionStore(path, silentLog)
+  await store.load()
+  await store.set('oc_0', { sessionId: 's0', cwd: '' })
+  await writeFile(path, JSON.stringify({ version: 1, sessions: { oc_1: { sessionId: 's1', cwd: '', updatedAt: 1 } } }), 'utf8')
+  const reloaded = new SessionStore(path, silentLog)
+  await reloaded.load()
+  assert.deepEqual(reloaded.get('oc_1').owner, NO_OWNER)
+})
+
+test('normalizeOwner 丢弃非字符串字段', () => {
+  assert.deepEqual(normalizeOwner({ userId: 1, openId: 'ou_a' }), { userId: '', openId: 'ou_a', unionId: '', name: '' })
+  assert.deepEqual(normalizeOwner(undefined), NO_OWNER)
 })

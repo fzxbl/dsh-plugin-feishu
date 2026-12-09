@@ -122,3 +122,35 @@ test('factory picks file store by default', async () => {
     /postgresUrl is required when store=postgres/,
   )
 })
+
+const OWNER_A = { userId: 'u_a', openId: 'ou_a', unionId: 'on_a', name: '张三' }
+
+pgTest('owner round-trips through a new instance', async () => {
+  await withSchema(async (url) => {
+    const first = make(url)
+    await first.load()
+    await first.set('oc_1', { sessionId: 's1', cwd: '/tmp', owner: OWNER_A })
+    await first.close()
+    const second = make(url)
+    await second.load()
+    assert.deepEqual(second.get('oc_1').owner, OWNER_A)
+    await second.close()
+  })
+})
+
+pgTest('legacy table without owner columns is migrated on load', async () => {
+  await withSchema(async (url, schema) => {
+    const admin = new pg.Client({ connectionString: adminUrl })
+    await admin.connect()
+    await admin.query(`CREATE TABLE ${schema}.feishu_sessions (
+      bot_app_id TEXT NOT NULL, conv_key TEXT NOT NULL, session_id TEXT NOT NULL,
+      cwd TEXT NOT NULL DEFAULT '', updated_at BIGINT NOT NULL, PRIMARY KEY (bot_app_id, conv_key))`)
+    await admin.query(`INSERT INTO ${schema}.feishu_sessions VALUES ('app_a', 'oc_old', 's-old', '', 1)`)
+    await admin.end()
+    const store = make(url)
+    await store.load()
+    assert.equal(store.get('oc_old').sessionId, 's-old')
+    assert.deepEqual(store.get('oc_old').owner, { userId: '', openId: '', unionId: '', name: '' })
+    await store.close()
+  })
+})
