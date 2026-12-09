@@ -37,6 +37,7 @@ function makePool(selection, options = {}) {
       },
       async resume(input) {
         calls.push(['resume', input])
+        if (options.resumeFails) throw new Error('resume failed')
         return { agent: { ctx: { on: () => () => {} }, session: options.session || { id: input.resumeSessionId } } }
       },
     },
@@ -341,4 +342,44 @@ test('/new 对借用的会话只解除绑定，不中断网页端那一轮', asy
   await pool.destroy('chat-1')
   assert.equal(cancelled, false)
   assert.equal(pool.get('chat-1'), undefined)
+})
+
+const OWNER_A = { userId: 'u_a', openId: 'ou_a', unionId: 'on_a', name: '张三' }
+const OWNER_B = { userId: 'u_b', openId: 'ou_b', unionId: 'on_b', name: '李四' }
+
+test('新建会话把主人写进映射', async () => {
+  const { pool, sets } = makePool({ provider: 'p', model: 'm' })
+  await pool.resolve('oc_1', OWNER_A)
+  assert.equal(sets.length, 1)
+  assert.deepEqual(sets[0][1].owner, OWNER_A)
+})
+
+test('恢复已有会话不改写主人', async () => {
+  const { pool, sets, calls } = makePool({ provider: 'p', model: 'm' }, {
+    saved: { sessionId: 's-old', cwd: '/tmp', owner: OWNER_A },
+  })
+  await pool.resolve('oc_1', OWNER_B)
+  assert.ok(calls.some((call) => call[0] === 'resume'))
+  assert.equal(sets.length, 0)
+})
+
+test('借用网页端活会话不改写主人', async () => {
+  const liveAgents = new Map([['s-old', { ctx: { on: () => () => {} }, session: { id: 's-old' } }]])
+  const { pool, sets } = makePool({ provider: 'p', model: 'm' }, {
+    liveAgents,
+    saved: { sessionId: 's-old', cwd: '/tmp', owner: OWNER_A },
+  })
+  await pool.resolve('oc_1', OWNER_B)
+  assert.ok(pool.isBorrowed('oc_1'))
+  assert.equal(sets.length, 0)
+})
+
+test('恢复失败改为新建时主人取本次调用方', async () => {
+  const { pool, sets } = makePool({ provider: 'p', model: 'm' }, {
+    resumeFails: true,
+    saved: { sessionId: 's-old', cwd: '/tmp', owner: OWNER_A },
+  })
+  await pool.resolve('oc_1', OWNER_B)
+  assert.equal(sets.length, 1)
+  assert.deepEqual(sets[0][1].owner, OWNER_B)
 })
