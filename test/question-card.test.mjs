@@ -142,3 +142,19 @@ test('解析表单提交：从 form_value 按 input name 取自定义答案并�
   })
   assert.equal(long.customText.length, 200)
 })
+
+test('ns 非空时选项按钮与提交按钮都带 ns', () => {
+  const card = buildQuestionCard({ questions, requestId: 'r1', ns: 'dsh' })
+  const action = card.elements.find((element) => element.tag === 'action')
+  assert.deepEqual(action.actions[0].value, { dshq: 'r1', qid: 'q1', pick: ['方案 A'], ns: 'dsh' })
+  const form = card.elements.find((element) => element.tag === 'form')
+  const submit = form.elements.find((element) => element.tag === 'button')
+  assert.deepEqual(submit.value, { dshq: 'r1', qid: 'q1', input: 'dsh_input_0', ns: 'dsh' })
+})
+
+test('ns 为空时提问卡与不传 ns 的旧卡逐字节一致', () => {
+  assert.equal(
+    JSON.stringify(buildQuestionCard({ questions, requestId: 'r1', ns: '' })),
+    JSON.stringify(buildQuestionCard({ questions, requestId: 'r1' })),
+  )
+})

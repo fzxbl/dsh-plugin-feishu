@@ -108,3 +108,17 @@ test('过程面板：清单还空着时也要建出元件（否则后续推送�
   const off = buildCard({ status: 'running', body: '' })
   assert.equal(off.body.elements.some((element) => element.element_id === 'progress_panel'), false)
 })
+
+test('ns 非空时停止按钮的 value 与 behaviors 都带 ns', () => {
+  const card = buildCard({ status: 'running', key: 'oc_1', ns: 'dsh' })
+  const button = card.body.elements[card.body.elements.length - 1]
+  assert.deepEqual(button.value, { dshstop: 'oc_1', ns: 'dsh' })
+  assert.deepEqual(button.behaviors[0].value, { dshstop: 'oc_1', ns: 'dsh' })
+})
+
+test('ns 为空时停止按钮与不传 ns 的旧卡逐字节一致', () => {
+  assert.equal(
+    JSON.stringify(buildCard({ status: 'running', key: 'oc_1', ns: '' })),
+    JSON.stringify(buildCard({ status: 'running', key: 'oc_1' })),
+  )
+})

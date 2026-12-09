@@ -143,3 +143,15 @@ test('groupSessionScope：只认 user，默认 chat', () => {
   assert.equal(resolveConfig({ groupSessionScope: 'bogus' }, {}).groupSessionScope, 'chat')
   assert.equal(resolveConfig({}, {}).groupSessionScope, 'chat')
 })
+
+test('cardNs / callbackListen 默认空，配置值做 trim', () => {
+  const plain = resolveConfig({ appId: 'a', appSecret: 's' }, {})
+  assert.equal(plain.cardNs, '')
+  assert.equal(plain.callbackListen, '')
+  const set = resolveConfig({ appId: 'a', appSecret: 's', cardNs: ' dsh ', callbackListen: ' 0.0.0.0:3090 ' }, {})
+  assert.equal(set.cardNs, 'dsh')
+  assert.equal(set.callbackListen, '0.0.0.0:3090')
+  const described = describeConfig(set)
+  assert.equal(described.cardNs, 'dsh')
+  assert.equal(described.callbackListen, '0.0.0.0:3090')
+})
