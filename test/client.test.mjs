@@ -184,3 +184,26 @@ test('审批配置是审批定义号与控件 id，默认未配置且默认可�
   assert.equal(byPath.get('approvalWidgetId').op, 'unset')
 })
 
+
+test('postgresUrl 与 appSecret 同样不回显，留空保存不覆盖', () => {
+  const mod = loadClient()
+  assert.equal(mod.draftOf({ postgresUrl: 'pg://secret' }).postgresUrl, '')
+  const ops = mod.buildOps({ ...mod.draftOf({ postgresUrl: 'pg://secret' }) }, { postgresUrl: 'pg://secret' })
+  assert.equal(ops.some((op) => op.path[0] === 'postgresUrl'), false)
+  const set = mod.buildOps({ ...mod.draftOf({}), postgresUrl: 'pg://new' }, {})
+  assert.equal(set.find((op) => op.path[0] === 'postgresUrl').value, 'pg://new')
+})
+
+test('store 字段是下拉；statePath 仅 store=file 时可见', () => {
+  const mod = loadClient()
+  const byKey = new Map(Array.from(mod.FIELDS).map((field) => [field.key, field]))
+  const store = byKey.get('store')
+  assert.equal(store.kind, 'select')
+  assert.equal(store.section, 'advanced')
+  assert.deepEqual(Array.from(store.options).map((option) => option.value), ['file', 'postgres'])
+  assert.equal(byKey.get('postgresUrl').section, 'advanced')
+  assert.equal(mod.draftOf({}).store, 'file')
+  const state = byKey.get('statePath')
+  assert.equal(state.visible({ store: 'file' }), true)
+  assert.equal(state.visible({ store: 'postgres' }), false)
+})

@@ -32,3 +32,10 @@ test('schema 里的默认值与运行期默认值一致', () => {
   assert.equal(dict.approvalCode.meta?.default, '')
   assert.equal(dict.approvalWidgetId.meta?.default, '')
 })
+
+test('store 默认 file，非法值被拒；postgresUrl 默认空', () => {
+  assert.equal(Config.dict.store.meta?.default, 'file')
+  assert.equal(Config.dict.postgresUrl.meta?.default, '')
+  assert.equal(Config({ store: 'postgres' }).store.get(), 'postgres')
+  assert.throws(() => Config({ store: 'redis' }))
+})

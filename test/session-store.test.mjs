@@ -61,3 +61,8 @@ test('delete 会同步落盘', async () => {
   await reloaded.load()
   assert.equal(reloaded.get('oc_1'), undefined)
 })
+
+test('createSessionStore：store=postgres 且 appId 为空时拒绝（否则多机器人共用一个桶）', async () => {
+  const { createSessionStore } = await import('../lib/session-store.js')
+  assert.throws(() => createSessionStore({ store: 'postgres', postgresUrl: 'postgres://x', appId: '' }, console), /appId/)
+})

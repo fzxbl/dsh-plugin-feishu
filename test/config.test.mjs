@@ -122,3 +122,18 @@ test('飞书审批定义默认未配置；填了去首尾空白', () => {
   assert.equal(configured.approvalCode, 'C123')
   assert.equal(configured.approvalWidgetId, 'widget_1')
 })
+
+test('store / postgresUrl 透传，默认 file + 空串', () => {
+  const config = resolveConfig({ store: 'postgres', postgresUrl: 'pg://x' }, {})
+  assert.equal(config.store, 'postgres')
+  assert.equal(config.postgresUrl, 'pg://x')
+  const fallback = resolveConfig({}, {})
+  assert.equal(fallback.store, 'file')
+  assert.equal(fallback.postgresUrl, '')
+})
+
+test('describeConfig 不泄露 postgresUrl', () => {
+  const described = describeConfig(resolveConfig({ appId: 'a', appSecret: 'b', store: 'postgres', postgresUrl: 'postgres://u:pw-secret@h/db' }, {}))
+  assert.equal(described.store, 'postgres')
+  assert.ok(!JSON.stringify(described).includes('pw-secret'))
+})
