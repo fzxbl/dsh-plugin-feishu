@@ -137,3 +137,9 @@ test('describeConfig 不泄露 postgresUrl', () => {
   assert.equal(described.store, 'postgres')
   assert.ok(!JSON.stringify(described).includes('pw-secret'))
 })
+
+test('groupSessionScope：只认 user，默认 chat', () => {
+  assert.equal(resolveConfig({ groupSessionScope: 'user' }, {}).groupSessionScope, 'user')
+  assert.equal(resolveConfig({ groupSessionScope: 'bogus' }, {}).groupSessionScope, 'chat')
+  assert.equal(resolveConfig({}, {}).groupSessionScope, 'chat')
+})

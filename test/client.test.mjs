@@ -207,3 +207,13 @@ test('store 字段是下拉；statePath 仅 store=file 时可见', () => {
   assert.equal(state.visible({ store: 'file' }), true)
   assert.equal(state.visible({ store: 'postgres' }), false)
 })
+
+test('groupSessionScope 是 advanced 下拉：整群共享 / 每人独立，默认 chat', () => {
+  const mod = loadClient()
+  const field = Array.from(mod.FIELDS).find((item) => item.key === 'groupSessionScope')
+  assert.equal(field.kind, 'select')
+  assert.equal(field.section, 'advanced')
+  assert.equal(field.label, '群聊会话隔离')
+  assert.deepEqual(Array.from(field.options).map((o) => [o.value, o.label]), [['chat', '整群共享'], ['user', '每人独立']])
+  assert.equal(mod.draftOf({}).groupSessionScope, 'chat')
+})

@@ -257,3 +257,19 @@ test('normalizeEvent 缺 user_id/union_id 时为空串', () => {
   assert.equal(event.senderUserId, '')
   assert.equal(event.senderUnionId, '')
 })
+
+test('conversationKey：scope=user 时群聊按发送人拆分，p2p 不变', () => {
+  const group = { chatId: 'oc_g', chatType: 'group', threadId: '', senderOpenId: 'ou_a' }
+  assert.equal(conversationKey(group), 'oc_g')
+  assert.equal(conversationKey(group, 'chat'), 'oc_g')
+  assert.equal(conversationKey(group, 'user'), 'oc_g:u:ou_a')
+  assert.equal(conversationKey({ ...group, threadId: 't1' }, 'user'), 'oc_g:t1:u:ou_a')
+  assert.equal(conversationKey({ ...group, threadId: 't1' }, 'chat'), 'oc_g:t1')
+  const p2p = { chatId: 'oc_p', chatType: 'p2p', threadId: '', senderOpenId: 'ou_a' }
+  assert.equal(conversationKey(p2p, 'user'), 'oc_p')
+  assert.equal(conversationKey(p2p, 'chat'), 'oc_p')
+})
+
+test('conversationKey：scope=user 的群聊没有发送人时返回 undefined', () => {
+  assert.equal(conversationKey({ chatId: 'oc_g', chatType: 'group', senderOpenId: '' }, 'user'), undefined)
+})

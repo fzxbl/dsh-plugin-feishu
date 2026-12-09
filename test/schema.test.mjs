@@ -39,3 +39,9 @@ test('store 默认 file，非法值被拒；postgresUrl 默认空', () => {
   assert.equal(Config({ store: 'postgres' }).store.get(), 'postgres')
   assert.throws(() => Config({ store: 'redis' }))
 })
+
+test('groupSessionScope 是 chat/user 联合，默认 chat，volatile', () => {
+  const field = Config.dict.groupSessionScope
+  assert.equal(field.meta?.volatile, true)
+  assert.equal(field.meta?.default, 'chat')
+})

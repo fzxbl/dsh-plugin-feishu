@@ -10,7 +10,7 @@ test('readAll 快照包含 store / postgresUrl', () => {
   const end = source.indexOf('\n  })\n', start)
   const body = source.slice(start, end)
   // 只守本任务新增的字段：replyBodyMode / showReasoning 是上游既有的漏读，不在本任务范围
-  for (const key of ['store', 'postgresUrl']) {
+  for (const key of ['store', 'postgresUrl', 'groupSessionScope']) {
     assert.match(body, new RegExp('\\b' + key + ': readField\\(raw\\.' + key + '\\b'), key + ' 漏在 readAll 快照之外')
   }
   assert.ok(Object.keys(Config.dict).includes('store') && Object.keys(Config.dict).includes('postgresUrl'))
