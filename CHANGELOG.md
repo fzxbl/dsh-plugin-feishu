@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.2-internal.4
+
+- **HTTP 卡片回调入口**：新增 `callbackListen`（如 `0.0.0.0:3090`），监听 `POST /feishu/card-callback`，
+  接收别的服务转发来的卡片回调明文，交给与长连接相同的 `card.action.trigger` 处理函数。
+  入口不做签名校验；未知 `app_id` 或机器人未就绪时回「机器人未就绪，请稍后重试」toast。
+  热重建时地址不变就保留原 listener。
+- **按钮命名空间**：新增 `cardNs`，非空时停止按钮、选择题选项与提交按钮的 `value` 带上 `ns`；留空时卡片不变。
+
 ## 0.7.2-internal.3
 
 - **共享群会话的 MCP 身份 = 会话主人**：`groupSessionScope: chat` 时，跨插件身份（`dsh.feishu.turnIdentityOf`）
