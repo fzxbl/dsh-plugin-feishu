@@ -218,3 +218,53 @@ test('onEvent：p2p 在 scope=user 下键不变', () => {
   bridge.onEvent(groupEvent('ou_a', { chat_type: 'p2p', chat_id: 'oc_p' }))
   assert.deepEqual(bridge.keys, ['oc_p'])
 })
+
+// ---- 停止按钮：只有会话主人 ----
+
+function stopBridge(scope) {
+  const bridge = Object.create(FeishuBridge.prototype)
+  const stopped = []
+  const infos = []
+  bridge.config = { groupSessionScope: scope }
+  bridge.initiators = new Map([['oc_g:u:ou_a', { openId: 'ou_a' }]])
+  bridge.turns = new Map()
+  bridge.log = { debug() {}, info: (...a) => infos.push(a), warn() {}, error() {} }
+  bridge.stopTurn = (key) => { stopped.push(key); return Promise.resolve() }
+  bridge.stopped = stopped
+  bridge.infos = infos
+  return bridge
+}
+
+const click = (operator) => ({ event: { operator: { open_id: operator }, action: { value: { dshstop: 'oc_g:u:ou_a' } } } })
+
+test('停止按钮 scope=user：主人可停', () => {
+  const bridge = stopBridge('user')
+  const result = bridge.onCardAction(click('ou_a'))
+  assert.deepEqual(bridge.stopped, ['oc_g:u:ou_a'])
+  assert.match(result.toast.content, /停止/)
+})
+
+test('停止按钮 scope=user：他人点击被忽略并记 info，不停止', () => {
+  const bridge = stopBridge('user')
+  const result = bridge.onCardAction(click('ou_b'))
+  assert.deepEqual(bridge.stopped, [])
+  assert.equal(bridge.infos.length, 1)
+  assert.match(result.toast.content, /只有会话本人/)
+  bridge.onCardAction(click(''))
+  assert.deepEqual(bridge.stopped, [])
+})
+
+test('停止按钮 scope=user：发起人记录缺失时回落 turns 记录的 openId', () => {
+  const bridge = stopBridge('user')
+  bridge.initiators.clear()
+  bridge.turns.set('oc_g:u:ou_a', { openId: 'ou_a' })
+  bridge.onCardAction(click('ou_a'))
+  bridge.onCardAction(click('ou_b'))
+  assert.deepEqual(bridge.stopped, ['oc_g:u:ou_a'])
+})
+
+test('停止按钮 scope=chat：保持上游行为，任何人可停', () => {
+  const bridge = stopBridge('chat')
+  bridge.onCardAction(click('ou_b'))
+  assert.deepEqual(bridge.stopped, ['oc_g:u:ou_a'])
+})
