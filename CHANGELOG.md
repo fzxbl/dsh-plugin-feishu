@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.2-internal.3
+
+- **共享群会话的 MCP 身份 = 会话主人**：`groupSessionScope: chat` 时，跨插件身份（`dsh.feishu.turnIdentityOf`）
+  返回会话主人，即建出这个会话的人；执行 `/new` 的人成为下一个会话的主人。不论本轮谁发言，都是这个身份。
+  条目没有主人（旧映射）时返回空身份（fail closed）。私聊与 `user` 模式仍取该轮发起人。
+- **映射带主人**：文件版条目新增 `owner`；PG 表 `feishu_sessions` 新增 `owner_user_id` / `owner_open_id` /
+  `owner_union_id` / `owner_name`，启动时 `ADD COLUMN IF NOT EXISTS` 自动补齐。只在新建会话时写入，
+  恢复/借用会话不改写，`/cwd` 保留。
+
 ## 0.7.2
 
 按 `feishu-feature-report.md` 的 P0 修「卡片假活」：一张卡建好就再也不动，进程崩了也没人管。
