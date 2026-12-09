@@ -207,6 +207,7 @@ export DSH_FEISHU_APP_SECRET=xxxxxxxxxxxxxxxxxxxx
 （例如持有 encrypt_key 做人工确认的 MCP 服务），停止按钮和选择题就不会再从长连接收到点击。
 这时设 `cardNs`，并让那个服务把 `value.ns` 等于它的回调解密后明文 POST 到 `callbackListen`。
 入口收到明文后按 `header.app_id` 找到对应机器人，交给与长连接相同的处理函数，返回的 toast / 卡片原样回写。
+入口**只分发 `card.action.trigger`**，其他事件类型（包括消息事件）一律忽略，避免冒充用户给 agent 发消息。
 入口**不做签名校验**（插件不持有 encrypt_key），只应暴露给可信的内部转发方；消息事件仍走长连接。
 
 飞书里新建的会话用的是 **profile 的默认模型**（`agent-default-model` 条目的 `provider`/`model`，

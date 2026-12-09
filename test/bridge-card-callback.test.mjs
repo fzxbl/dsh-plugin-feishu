@@ -37,7 +37,7 @@ test('bridge 未启动时 handleCardCallback 返回未就绪 toast', async () =>
 
 test('handleCardCallback 走与长连接相同的 card.action.trigger 处理', async () => {
   const bridge = fakeBridge()
-  bridge.dispatcher = bridge.createEventDispatcher()
+  bridge.cardDispatcher = bridge.createCardDispatcher()
   const result = await bridge.handleCardCallback(event({ dshstop: 'oc_1', ns: 'dsh' }))
   assert.deepEqual(result, { toast: { type: 'info', content: '已请求停止，稍等这一轮收尾' } })
   await new Promise((resolve) => setImmediate(resolve))
@@ -57,7 +57,7 @@ test('表单提交回调取到 form_value', async () => {
   const pending = hub.pendingFor('oc_1')
 
   const bridge = fakeBridge({ questions: hub })
-  bridge.dispatcher = bridge.createEventDispatcher()
+  bridge.cardDispatcher = bridge.createCardDispatcher()
   const result = await bridge.handleCardCallback(event(
     { dshq: pending.requestId, qid: 'q1', input: 'dsh_input_0', ns: 'dsh' },
     { form_value: { dsh_input_0: '自定义答案' } },
@@ -65,4 +65,18 @@ test('表单提交回调取到 form_value', async () => {
   assert.equal(result.card.type, 'raw')
   const answers = await asked
   assert.deepEqual(answers.answers.map((item) => item.custom), ['自定义答案'])
+})
+
+test('HTTP 入口不分发消息事件：伪造的 im.message.receive_v1 不会触发 onEvent', async () => {
+  const received = []
+  const bridge = fakeBridge({ onEvent: (data) => received.push(data) })
+  bridge.cardDispatcher = bridge.createCardDispatcher()
+  const forged = {
+    schema: '2.0',
+    header: { event_type: 'im.message.receive_v1', app_id: 'cli_x' },
+    event: { sender: { sender_id: { open_id: 'ou_forged' } }, message: { message_id: 'om_1', chat_id: 'oc_1', message_type: 'text', content: '{"text":"rm -rf /"}' } },
+  }
+  const result = await bridge.handleCardCallback(forged)
+  assert.equal(result, undefined)
+  assert.deepEqual(received, [])
 })

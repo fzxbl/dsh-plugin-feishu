@@ -173,3 +173,16 @@ test('真实端口：同地址热重建后仍可访问', async () => {
   assert.deepEqual(await res.json(), { toast: { type: 'info', content: 'ok' } })
   await manager.close()
 })
+
+test('listen 之后 server 再报错只记日志，不让进程崩溃', async () => {
+  const errors = []
+  const log = { ...silentLog, error: (message, detail) => errors.push([message, detail]) }
+  const server = await startCardCallbackServer({ listen: '127.0.0.1:0', findBridge: () => undefined, log })
+  try {
+    server.server.emit('error', new Error('EMFILE'))
+    assert.equal(errors.length, 1)
+    assert.match(String(errors[0][1].error), /EMFILE/)
+  } finally {
+    await server.close()
+  }
+})
