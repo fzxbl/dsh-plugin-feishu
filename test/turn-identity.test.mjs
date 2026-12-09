@@ -137,6 +137,15 @@ test('identityOf：共享群会话条目无主人 -> 空身份', () => {
   }
 })
 
+test('identityOf：映射行被淘汰后，活会话仍按记住的主人', () => {
+  const agent = {}
+  const bridge = fakeBridge(agent, 'chat', KEY, new Map())
+  bridge.agents.ownerOf = (key) => (key === KEY ? OWNER_A : undefined)
+  start(bridge, turnOf('u_b', 'group'))
+  assert.equal(bridge.identityOf(agent).userId, 'u_a')
+  assert.equal(bridge.identityOf(agent).senderName, '张三')
+})
+
 test('identityOf：主人只有 open_id', () => {
   const agent = {}
   const owner = { userId: '', openId: 'ou_x', unionId: '', name: '' }

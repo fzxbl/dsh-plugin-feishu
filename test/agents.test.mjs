@@ -383,3 +383,20 @@ test('恢复失败改为新建时主人取本次调用方', async () => {
   assert.equal(sets.length, 1)
   assert.deepEqual(sets[0][1].owner, OWNER_B)
 })
+
+test('活会话记住主人：新建取调用方，恢复与借用取映射里的主人', async () => {
+  const created = makePool({ provider: 'p', model: 'm' })
+  await created.pool.resolve('oc_1', OWNER_A)
+  assert.deepEqual(created.pool.ownerOf('oc_1'), OWNER_A)
+
+  const resumed = makePool({ provider: 'p', model: 'm' }, { saved: { sessionId: 's-old', cwd: '/tmp', owner: OWNER_A } })
+  await resumed.pool.resolve('oc_1', OWNER_B)
+  assert.deepEqual(resumed.pool.ownerOf('oc_1'), OWNER_A)
+
+  const liveAgents = new Map([['s-old', { ctx: { on: () => () => {} }, session: { id: 's-old' } }]])
+  const borrowed = makePool({ provider: 'p', model: 'm' }, { liveAgents, saved: { sessionId: 's-old', cwd: '/tmp', owner: OWNER_A } })
+  await borrowed.pool.resolve('oc_1', OWNER_B)
+  assert.deepEqual(borrowed.pool.ownerOf('oc_1'), OWNER_A)
+
+  assert.equal(created.pool.ownerOf('oc_none'), undefined)
+})
