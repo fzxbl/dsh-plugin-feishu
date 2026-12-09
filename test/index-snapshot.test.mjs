@@ -95,3 +95,20 @@ test('startInstance 把 ctx 交给致命处理', async () => {
   await startInstance(instance, { store: 'postgres', spec: { key: 'k1', appId: 'cli_test0001' }, label: 'bot', scoped: quiet(), statuses: new Map(), ctx })
   assert.equal(seen[0], ctx)
 })
+
+test('readAll 快照包含 cardNs / callbackListen', () => {
+  const source = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
+  const start = source.indexOf('const readAll = ()')
+  const end = source.indexOf('\n  })\n', start)
+  const body = source.slice(start, end)
+  for (const key of ['cardNs', 'callbackListen']) {
+    assert.match(body, new RegExp('\\b' + key + ': readField\\(raw\\.' + key + '\\b'), key + ' 漏在 readAll 快照之外')
+  }
+})
+
+test('index 把 callbackListen 交给回调入口管理器，并在卸载时关闭', () => {
+  const source = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
+  assert.match(source, /createCallbackServerManager\(/)
+  assert.match(source, /callbackServers\.sync\(values\.callbackListen\)/)
+  assert.match(source, /callbackServers\.close\(\)/)
+})

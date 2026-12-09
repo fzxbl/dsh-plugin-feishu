@@ -540,3 +540,12 @@ test('forceInterrupt：把假活的卡片翻成已中断并注销在册记录', 
   assert.match(JSON.stringify(updated[2]), /卡片长时间没有更新|已中断/)
   assert.equal(card.closed, true)
 })
+
+test('传了 ns 时，建卡的停止按钮带上 ns', async () => {
+  const api = makeApi()
+  const card = makeCard(api, { key: 'oc_1', ns: 'dsh' })
+  await card.start()
+  const created = api.calls[0][1]
+  const button = created.body.elements.find((element) => element.tag === 'button')
+  assert.deepEqual(button.value, { dshstop: 'oc_1', ns: 'dsh' })
+})

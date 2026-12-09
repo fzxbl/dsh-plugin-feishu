@@ -200,6 +200,15 @@ export DSH_FEISHU_APP_SECRET=xxxxxxxxxxxxxxxxxxxx
 | `debug` | `false` | 输出调试日志（含去重、忽略原因）；同时决定 debug 级是否落盘 |
 | `logDir` | `~/.dsh/logs` | 日志文件目录。按天分文件（`feishu-2026-11-05.log`），单文件超限滚动保留 3 份；info/warn/error 无条件落盘 |
 | `logMaxBytes` | `0` | 单个日志文件上限（字节），超出滚动；`0` = 用默认 10MB |
+| `cardNs` | 空 | 卡片回调命名空间：非空时写进停止按钮与选择题按钮的 `value.ns`，供统一接收 HTTP 卡片回调的服务按 ns 转发；留空 = 不写，卡片与旧版一致 |
+| `callbackListen` | 空（关闭） | 明文卡片回调入口的监听地址，形如 `0.0.0.0:3090`；非空时监听 `POST /feishu/card-callback` |
+
+**卡片回调走 HTTP 时**：飞书每个应用的卡片回调只能选一种接收方式。若回调地址配给了另一个服务
+（例如持有 encrypt_key 做人工确认的 MCP 服务），停止按钮和选择题就不会再从长连接收到点击。
+这时设 `cardNs`，并让那个服务把 `value.ns` 等于它的回调解密后明文 POST 到 `callbackListen`。
+入口收到明文后按 `header.app_id` 找到对应机器人，交给与长连接相同的处理函数，返回的 toast / 卡片原样回写。
+入口**只分发 `card.action.trigger`**，其他事件类型（包括消息事件）一律忽略，避免冒充用户给 agent 发消息。
+入口**不做签名校验**（插件不持有 encrypt_key），只应暴露给可信的内部转发方；消息事件仍走长连接。
 
 飞书里新建的会话用的是 **profile 的默认模型**（`agent-default-model` 条目的 `provider`/`model`，
 DSH 里选过一次模型就会记在这里）。dsh 0.2 起新 agent 必须带模型选择，插件在 `create` / `resume`

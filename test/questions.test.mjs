@@ -306,3 +306,17 @@ test('parseTextAnswer：数字、标签、包含关系、多选、自由文本',
   // 没有选项：整段当自定义回答
   assert.deepEqual(parseTextAnswer({ id: 'q' }, '你好'), { picks: [], custom: '你好' })
 })
+
+test('config.cardNs 非空时，发出与刷新的提问卡按钮都带 ns', async () => {
+  const { api, hub } = makeHub({ config: { cardNs: 'dsh' } })
+  const pendingResult = settled(hub.ask({ questions: single }, turn))
+  await new Promise((resolve) => setImmediate(resolve))
+  const pending = hub.pendingFor('oc_1')
+  const buttonsOf = (card) => card.elements.filter((element) => element.tag === 'action').flatMap((row) => row.actions)
+  const sent = api.calls.interactive[0].card
+  assert.ok(buttonsOf(sent).length > 0)
+  for (const button of buttonsOf(sent)) assert.equal(button.value.ns, 'dsh')
+  for (const button of buttonsOf(hub.renderCard(pending, 'pending'))) assert.equal(button.value.ns, 'dsh')
+  hub.cancel('oc_1', 'test done')
+  await pendingResult
+})

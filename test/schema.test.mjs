@@ -45,3 +45,12 @@ test('groupSessionScope 是 chat/user 联合，默认 chat，volatile', () => {
   assert.equal(field.meta?.volatile, true)
   assert.equal(field.meta?.default, 'chat')
 })
+
+test('cardNs / callbackListen 默认空且标了 volatile', () => {
+  const dict = Config.dict
+  for (const key of ['cardNs', 'callbackListen']) {
+    assert.ok(dict[key], key + ' 不在 schema 里')
+    assert.equal(dict[key].meta?.default, '')
+    assert.equal(dict[key].meta?.volatile, true)
+  }
+})
