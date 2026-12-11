@@ -217,3 +217,14 @@ test('groupSessionScope 是 advanced 下拉：整群共享 / 每人独立，默�
   assert.deepEqual(Array.from(field.options).map((o) => [o.value, o.label]), [['chat', '整群共享'], ['user', '每人独立']])
   assert.equal(mod.draftOf({}).groupSessionScope, 'chat')
 })
+
+test('separateThreadSessions 是 advanced 布尔开关，可保存显式 false', () => {
+  const mod = loadClient()
+  const field = Array.from(mod.FIELDS).find((item) => item.key === 'separateThreadSessions')
+  assert.equal(field.kind, 'boolean')
+  assert.equal(field.section, 'advanced')
+  assert.equal(field.label, '话题独立会话')
+  assert.equal(mod.draftOf({}).separateThreadSessions, true)
+  const ops = mod.buildOps({ ...mod.draftOf({}), separateThreadSessions: false }, {})
+  assert.equal(ops.find((op) => op.path[0] === 'separateThreadSessions').value, false)
+})

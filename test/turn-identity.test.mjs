@@ -57,23 +57,23 @@ function fakeBridge(agent, scope = 'user', key = KEY, entries = new Map()) {
   return bridge
 }
 
-function turnOf(userId, chatType) {
+function turnOf(userId, chatType, key = KEY, threadId = '') {
   return {
-    key: KEY,
+    key,
     chatId: KEY,
     chatType,
     openId: 'ou_' + userId,
     userId,
     unionId: 'on_' + userId,
     senderName: 'name-' + userId,
-    threadId: '',
+    threadId,
   }
 }
 
 function start(bridge, turn) {
-  bridge.turns.set(KEY, turn)
-  bridge.pinInitiator(KEY, turn)
-  bridge.expectTurn.set(KEY, { turns: new Set(), wildcard: true })
+  bridge.turns.set(turn.key, turn)
+  bridge.pinInitiator(turn.key, turn)
+  bridge.expectTurn.set(turn.key, { turns: new Set(), wildcard: true })
 }
 
 test('identityOf：轮次进行中返回发起人，轮次结束后为 undefined', () => {
@@ -122,6 +122,18 @@ test('identityOf：共享群会话返回会话主人，与本轮发送人无关'
     chatType: 'group',
     sessionId: 's1',
   })
+})
+
+test('identityOf：主群与话题合并后仍固定使用会话主人', () => {
+  const mergedKey = 'chat:v2:oc_g'
+  const agent = {}
+  const bridge = fakeBridge(agent, 'chat', mergedKey, new Map([[mergedKey, { sessionId: 's1', cwd: '', owner: OWNER_A }]]))
+  start(bridge, turnOf('u_b', 'group', mergedKey, 't1'))
+  const identity = bridge.identityOf(agent)
+  assert.equal(identity.userId, 'u_a')
+  assert.equal(identity.openId, 'ou_u_a')
+  assert.equal(identity.chatId, 'oc_g')
+  assert.equal(identity.sessionId, 's1')
 })
 
 test('identityOf：共享群会话条目无主人 -> 空身份', () => {
@@ -238,11 +250,11 @@ function groupEvent(openId, extra) {
   }
 }
 
-function eventBridge(scope) {
+function eventBridge(scope, separateThreadSessions = true) {
   const bridge = Object.create(FeishuBridge.prototype)
   const keys = []
   const warns = []
-  bridge.config = { groupSessionScope: scope, requireMentionInGroup: false }
+  bridge.config = { groupSessionScope: scope, separateThreadSessions, requireMentionInGroup: false }
   bridge.botOpenId = 'ou_bot'
   bridge.seen = new Set()
   bridge.remember = (id) => bridge.seen.add(id)
@@ -270,11 +282,29 @@ test('onEvent：scope=chat 时整群共用一个键', () => {
   assert.deepEqual(bridge.keys, ['oc_g', 'oc_g'])
 })
 
+test('onEvent：chat 且合并话题时，所有主群与话题消息共用一个新版键', () => {
+  const bridge = eventBridge('chat', false)
+  bridge.onEvent(groupEvent('ou_a'))
+  bridge.onEvent(groupEvent('ou_b', { thread_id: 't1' }))
+  bridge.onEvent(groupEvent('ou_a', { thread_id: 't2' }))
+  assert.deepEqual(bridge.keys, ['chat:v2:oc_g', 'chat:v2:oc_g', 'chat:v2:oc_g'])
+})
+
+test('onEvent：user 且合并话题时，每个人在主群与话题复用自己的新版键', () => {
+  const bridge = eventBridge('user', false)
+  bridge.onEvent(groupEvent('ou_a'))
+  bridge.onEvent(groupEvent('ou_a', { thread_id: 't1' }))
+  bridge.onEvent(groupEvent('ou_b', { thread_id: 't1' }))
+  assert.deepEqual(bridge.keys, ['chat:v2:oc_g:u:ou_a', 'chat:v2:oc_g:u:ou_a', 'chat:v2:oc_g:u:ou_b'])
+})
+
 test('onEvent：scope=user 且群消息没有发送人 open_id -> 丢弃并记 warn，不回落共享键', () => {
-  const bridge = eventBridge('user')
-  bridge.onEvent(groupEvent(''))
-  assert.deepEqual(bridge.keys, [])
-  assert.equal(bridge.warns.length, 1)
+  for (const separateThreadSessions of [true, false]) {
+    const bridge = eventBridge('user', separateThreadSessions)
+    bridge.onEvent(groupEvent(''))
+    assert.deepEqual(bridge.keys, [])
+    assert.equal(bridge.warns.length, 1)
+  }
 })
 
 test('onEvent：p2p 在 scope=user 下键不变', () => {

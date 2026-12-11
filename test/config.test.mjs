@@ -144,6 +144,15 @@ test('groupSessionScope：只认 user，默认 chat', () => {
   assert.equal(resolveConfig({}, {}).groupSessionScope, 'chat')
 })
 
+test('separateThreadSessions：默认拆分，仅显式 false 合并', () => {
+  assert.equal(resolveConfig({}, {}).separateThreadSessions, true)
+  assert.equal(resolveConfig({ separateThreadSessions: null }, {}).separateThreadSessions, true)
+  assert.equal(resolveConfig({ separateThreadSessions: 'false' }, {}).separateThreadSessions, true)
+  const config = resolveConfig({ separateThreadSessions: false }, {})
+  assert.equal(config.separateThreadSessions, false)
+  assert.equal(describeConfig(config).separateThreadSessions, false)
+})
+
 test('cardNs / callbackListen 默认空，配置值做 trim', () => {
   const plain = resolveConfig({ appId: 'a', appSecret: 's' }, {})
   assert.equal(plain.cardNs, '')

@@ -273,3 +273,20 @@ test('conversationKey：scope=user 时群聊按发送人拆分，p2p 不变', ()
 test('conversationKey：scope=user 的群聊没有发送人时返回 undefined', () => {
   assert.equal(conversationKey({ chatId: 'oc_g', chatType: 'group', senderOpenId: '' }, 'user'), undefined)
 })
+
+test('conversationKey：话题拆分与群成员拆分是两个独立维度', () => {
+  const group = { chatId: 'oc_g', chatType: 'group', threadId: 't1', senderOpenId: 'ou_a' }
+  assert.equal(conversationKey(group, 'chat', true), 'oc_g:t1')
+  assert.equal(conversationKey(group, 'user', true), 'oc_g:t1:u:ou_a')
+  assert.equal(conversationKey(group, 'chat', false), 'chat:v2:oc_g')
+  assert.equal(conversationKey(group, 'user', false), 'chat:v2:oc_g:u:ou_a')
+  assert.equal(conversationKey({ ...group, threadId: '' }, 'chat', false), 'chat:v2:oc_g')
+})
+
+test('conversationKey：合并模式不改变私聊，按人合并仍要求 open_id', () => {
+  const p2p = { chatId: 'oc_p', chatType: 'p2p', threadId: 't1', senderOpenId: 'ou_a' }
+  assert.equal(conversationKey(p2p, 'chat', true), 'oc_p')
+  assert.equal(conversationKey(p2p, 'chat', false), 'oc_p')
+  assert.equal(conversationKey(p2p, 'user', false), 'oc_p')
+  assert.equal(conversationKey({ chatId: 'oc_g', chatType: 'group', threadId: 't1', senderOpenId: '' }, 'user', false), undefined)
+})

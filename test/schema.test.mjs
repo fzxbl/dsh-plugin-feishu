@@ -46,6 +46,13 @@ test('groupSessionScope 是 chat/user 联合，默认 chat，volatile', () => {
   assert.equal(field.meta?.default, 'chat')
 })
 
+test('separateThreadSessions 默认 true，显式 false 可合并话题', () => {
+  const field = Config.dict.separateThreadSessions
+  assert.equal(field.meta?.volatile, true)
+  assert.equal(field.meta?.default, true)
+  assert.equal(Config({ separateThreadSessions: false }).separateThreadSessions.get(), false)
+})
+
 test('cardNs / callbackListen 默认空且标了 volatile', () => {
   const dict = Config.dict
   for (const key of ['cardNs', 'callbackListen']) {

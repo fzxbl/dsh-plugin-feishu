@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.2-internal.5
+
+- **两个独立的群聊会话维度**：复用 `groupSessionScope: chat | user` 控制整群共享或按人隔离；
+  新增 `separateThreadSessions`（默认 `true`）控制主群与话题是否拆分。
+- 四种会话键：`chat + true` 为 `chatId[:threadId]`，`user + true` 为
+  `chatId[:threadId]:u:openId`；`chat + false` 为 `chat:v2:chatId`，`user + false` 为
+  `chat:v2:chatId:u:openId`。私聊键保持 `chatId`。
+- 合并模式不迁移、不删除旧映射，`chat:v2:` 前缀确保首次消息新建 session，不恢复旧主群会话。
+- `chat + false` 时主群和任意话题的首位消息发送者创建会话并成为 owner，之后 MCP 身份固定为该 owner；
+  `/new` 仍更换下一新会话的主人。`user + false` 时同一发送人跨主群与话题复用自己的会话。
+
 ## 0.7.2-internal.4
 
 - **HTTP 卡片回调入口**：新增 `callbackListen`（如 `0.0.0.0:3090`），监听 `POST /feishu/card-callback`，
