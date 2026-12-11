@@ -99,13 +99,13 @@ test('ref 未配置：状态 error 且带 ref 名，不建连', async () => {
   } finally { h.close() }
 })
 
-test('credentials 服务缺失：状态 error；服务晚到后自动重建并建连', async () => {
+test('credentials 服务尚未注入：状态 connecting、无错误；服务晚到后自动重建并建连', async () => {
   const h = harness()
   try {
     await tick()
     const [bot] = await h.status()
-    assert.equal(bot.state, 'error')
-    assert.match(bot.error, /FEISHU_APP_SECRET/)
+    assert.equal(bot.state, 'connecting')
+    assert.equal(bot.error, undefined)
     assert.equal(h.created.length, 0)
 
     h.provide(countingService({ FEISHU_APP_SECRET: 'late' }))
