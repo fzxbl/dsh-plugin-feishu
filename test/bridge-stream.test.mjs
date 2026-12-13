@@ -18,6 +18,7 @@ function fakeBridge(options) {
   const bridge = Object.create(FeishuBridge.prototype)
   bridge.trace = () => {}
   bridge.expectTurn = new Map()
+  bridge.scheduleWatches = new Map()
   bridge.cards = new Map(settings.noCard ? [] : [['oc_1', card]])
   bridge.agents = { live: new Map(settings.noAgent ? [] : [['oc_1', { sessionId: 'sess_1' }]]) }
   // 入站认领（wildcard）：此刻还没有 turn 号，由首帧定型

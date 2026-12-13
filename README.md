@@ -319,6 +319,27 @@ dsh --profile web          # 启动后日志里应看到：feishu: 飞书长连�
   每题答完卡片原地刷新，全部答完标题变绿「已选择」，超时变灰「选择超时」；同一会话同时只允许一个待答问题，
   等答期间用户发的文字会被当成答案，不会再开新一轮。Web GUI 的会话不受影响，仍走原生问答。
 
+## 定时任务结果推送
+
+定时任务（dsh-schedule）到点时，这一轮的回复以新卡发回建任务时绑定的飞书 chat，标题是 `定时任务：<任务标题>`，
+查不到标题时是 `定时任务`。执行过程面板、停止按钮和终态都与入站卡一致。
+
+- **怎么发现**：dsh-schedule 投递前先经 `schedule/resolve-agent` 瀑布取目标会话的 agent。宿主里活着就复用，
+  不活就由 sessionController resume。插件用 `prepend` 排在最外层旁听，调 `next()` 拿到同一个 agent，
+  不自己 resume，也不会多出第二份。随后 dsh `followup` 一条 `source.kind === 'schedule'` 的消息，
+  插件按 `agent/inbox/claimed` 的 `turn` 号认领这一轮，同一会话里别的轮次不会被带出来。
+- **往哪发**：按 dsh 会话 id 反查 chat（`store.findChatBySession`）。当前绑定优先；chat 用 `/new` 换了会话之后，
+  旧会话记在退役表里仍能反查到。文件版写在同一个 JSON 的 `retired` 字段；PG 版写在同一张 `feishu_sessions`
+  表里，会话键是 `retired|<session_id>|<原会话键>`，启动时不当映射载入。退役记录每个机器人最多 500 条。
+- **不改绑定**：目标会话正好是 chat 当前绑定且在 live 池里，就走池里的监听；否则用独立卡片键 `schedule:<会话 id>`
+  挂监听，这一轮收尾后摘掉。chat 的当前会话与 live 池都不变，用户在群里接着发消息仍进当前会话。
+- **标题**：dsh 的提醒正文只带 `schedule_id_json`（批量提醒是 `reminders_json[].schedule_id`），插件按 id 调
+  `schedule.view` 取标题。正文里若带 `schedule_title_json` 则直接用它。
+- **不推的情况**：反查不到 chat 的会话（网页端建的、映射已被淘汰的）不推；`[SCHEDULE CHANGE]` 开头的变更通知不推，
+  它只是 inject 进会话的说明，不是任务投递。
+- **限制**：不在 live 池里的会话跑定时任务时，这一轮不算飞书轮次，所以飞书工具不可见，跨插件身份也为空；
+  模型提问走网页端。
+
 ## 开发
 
 ```bash

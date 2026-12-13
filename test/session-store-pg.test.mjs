@@ -154,3 +154,49 @@ pgTest('legacy table without owner columns is migrated on load', async () => {
     await store.close()
   })
 })
+
+pgTest('findChatBySession returns the chat for a stored session', async () => {
+  await withSchema(async (url) => {
+    const first = make(url)
+    await first.load()
+    await first.set('oc_1:t_1', { sessionId: 's1', cwd: '' })
+    await first.set('oc_2', { sessionId: 's2', cwd: '' })
+    assert.deepEqual(await first.findChatBySession('s1'), { key: 'oc_1:t_1', chatId: 'oc_1', chatType: 'group' })
+    await first.close()
+    const second = make(url)
+    await second.load()
+    assert.deepEqual(await second.findChatBySession('s2'), { key: 'oc_2', chatId: 'oc_2', chatType: '' })
+    assert.equal(await second.findChatBySession('nope'), undefined)
+    assert.equal(await make(url, 'app_b').findChatBySession('s1'), undefined, 'not loaded: no pool, no rows')
+    await second.close()
+  })
+})
+
+pgTest('findChatBySession still finds a session after its chat moved on', async () => {
+  await withSchema(async (url, schema) => {
+    const s = make(url)
+    await s.load()
+    await s.set('oc_1', { sessionId: 's1', cwd: '' })
+    // /new：映射先删再写新会话
+    await s.delete('oc_1')
+    await s.set('oc_1', { sessionId: 's2', cwd: '' })
+    await s.set('chat:v2:oc_9:u:ou_x', { sessionId: 's9', cwd: '' })
+    await s.set('chat:v2:oc_9:u:ou_x', { sessionId: 's10', cwd: '' })
+    await s.close()
+    const again = make(url)
+    await again.load()
+    assert.equal(again.get('oc_1').sessionId, 's2')
+    // 退役记录不进映射：重启后 chat 仍只绑定新会话
+    assert.deepEqual([...again.sessions.keys()].sort(), ['chat:v2:oc_9:u:ou_x', 'oc_1'])
+    assert.deepEqual(await again.findChatBySession('s1'), { key: 'oc_1', chatId: 'oc_1', chatType: '' })
+    assert.deepEqual(await again.findChatBySession('s2'), { key: 'oc_1', chatId: 'oc_1', chatType: '' })
+    assert.deepEqual(await again.findChatBySession('s9'), { key: 'chat:v2:oc_9:u:ou_x', chatId: 'oc_9', chatType: 'group' })
+    await again.close()
+    // 只用现有表
+    const admin = new pg.Client({ connectionString: adminUrl })
+    await admin.connect()
+    const { rows } = await admin.query(`SELECT table_name FROM information_schema.tables WHERE table_schema = $1`, [schema])
+    await admin.end()
+    assert.deepEqual(rows.map((r) => r.table_name), ['feishu_sessions'])
+  })
+})

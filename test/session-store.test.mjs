@@ -95,3 +95,28 @@ test('normalizeOwner 丢弃非字符串字段', () => {
   assert.deepEqual(normalizeOwner({ userId: 1, openId: 'ou_a' }), { userId: '', openId: 'ou_a', unionId: '', name: '' })
   assert.deepEqual(normalizeOwner(undefined), NO_OWNER)
 })
+
+test('findChatBySession：按 dsh 会话反查 chat，chat 换了会话后仍能找到旧会话', async () => {
+  const path = await makePath()
+  const store = new SessionStore(path, silentLog)
+  await store.load()
+  await store.set('oc_1', { sessionId: 's1', cwd: '' })
+  await store.set('oc_2:t_1', { sessionId: 's2', cwd: '' })
+  assert.deepEqual(await store.findChatBySession('s2'), { key: 'oc_2:t_1', chatId: 'oc_2', chatType: 'group' })
+  assert.equal(await store.findChatBySession('nope'), undefined)
+  assert.equal(await store.findChatBySession(''), undefined)
+
+  // /new：先删再写
+  await store.delete('oc_1')
+  await store.set('oc_1', { sessionId: 's3', cwd: '' })
+  // 恢复失败退化新建：直接覆盖
+  await store.set('oc_2:t_1', { sessionId: 's4', cwd: '' })
+
+  const again = new SessionStore(path, silentLog)
+  await again.load()
+  assert.equal(again.get('oc_1').sessionId, 's3')
+  assert.deepEqual([...again.sessions.keys()].sort(), ['oc_1', 'oc_2:t_1'])
+  assert.deepEqual(await again.findChatBySession('s1'), { key: 'oc_1', chatId: 'oc_1', chatType: '' })
+  assert.deepEqual(await again.findChatBySession('s3'), { key: 'oc_1', chatId: 'oc_1', chatType: '' })
+  assert.deepEqual(await again.findChatBySession('s2'), { key: 'oc_2:t_1', chatId: 'oc_2', chatType: 'group' })
+})
