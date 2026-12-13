@@ -213,6 +213,13 @@ test('identityOf：p2p 在任何 scope 下都返回本人；chatType 只映射 p
   assert.equal(bridge.identityOf(agent).chatType, 'group')
 })
 
+test('identityOf: a turn without chat_type is reported as group, never p2p', () => {
+  const agent = {}
+  const bridge = fakeBridge(agent, 'user')
+  start(bridge, turnOf('u_a', ''))
+  assert.equal(bridge.identityOf(agent).chatType, 'group')
+})
+
 test('identityOf：轮次进行中但发起人记录缺失 -> 空身份，不退回最近发送人', () => {
   const agent = {}
   const bridge = fakeBridge(agent)
