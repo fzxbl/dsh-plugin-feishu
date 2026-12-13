@@ -88,6 +88,8 @@ test('identityOf：轮次进行中返回发起人，轮次结束后为 undefined
     chatId: KEY,
     chatType: 'group',
     sessionId: 's1',
+    speakerUserId: 'u_a',
+    speakerOpenId: 'ou_u_a',
   })
   bridge.expectTurn.delete(KEY)
   assert.equal(bridge.identityOf(agent), undefined)
@@ -121,7 +123,35 @@ test('identityOf：共享群会话返回会话主人，与本轮发送人无关'
     chatId: KEY,
     chatType: 'group',
     sessionId: 's1',
+    speakerUserId: 'u_b',
+    speakerOpenId: 'ou_u_b',
   })
+})
+
+test('shared group session exposes the current speaker separately from the owner', () => {
+  const agent = {}
+  const bridge = fakeBridge(agent, 'chat', KEY, new Map([[KEY, { sessionId: 's1', cwd: '', owner: OWNER_A }]]))
+  start(bridge, turnOf('u_b', 'group'))
+  const identity = bridge.identityOf(agent)
+  // 会话主人字段保持一期语义（MCP _meta），发言人另列
+  assert.equal(identity.userId, 'u_a')
+  assert.equal(identity.openId, 'ou_u_a')
+  assert.equal(identity.speakerUserId, 'u_b')
+  assert.equal(identity.speakerOpenId, 'ou_u_b')
+  // 首帧定型后仍是同一发言人
+  bridge.trace = () => {}
+  bridge.cardFor = () => undefined
+  bridge.scheduleWatches = new Map()
+  bridge.cards = new Map()
+  bridge.onFrame(KEY, { type: 'start', turn: 1, step: 0, attemptId: 'a1' })
+  assert.equal(bridge.identityOf(agent).speakerOpenId, 'ou_u_b')
+  // 唤醒轮（子agent 回传）没有发言人：不冒用上一轮发起人，也不冒用会话主人
+  bridge.armTurn(KEY, 2)
+  bridge.onFrame(KEY, { type: 'start', turn: 2, step: 0, attemptId: 'a2' })
+  const wake = bridge.identityOf(agent)
+  assert.equal(wake.userId, 'u_a')
+  assert.equal(wake.speakerUserId, '')
+  assert.equal(wake.speakerOpenId, '')
 })
 
 test('identityOf：主群与话题合并后仍固定使用会话主人', () => {
