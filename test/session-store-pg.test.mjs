@@ -200,3 +200,31 @@ pgTest('findChatBySession still finds a session after its chat moved on', async 
     assert.deepEqual(rows.map((r) => r.table_name), ['feishu_sessions'])
   })
 })
+
+pgTest('a failing retired-row write does not lose the live binding', async () => {
+  await withSchema(async (url) => {
+    const warnings = []
+    const s = createSessionStore(
+      { store: 'postgres', postgresUrl: url, appId: 'app_a', statePath: '' },
+      { ...silentLog, warn: (message) => warnings.push(message) },
+    )
+    await s.load()
+    await s.set('oc_1', { sessionId: 's1', cwd: '' })
+    s.writeRetired = async () => {
+      throw new Error('retired write failed')
+    }
+    const reread = async () => {
+      const other = make(url)
+      await other.load()
+      const value = other.get('oc_1')
+      await other.close()
+      return value
+    }
+    await s.set('oc_1', { sessionId: 's2', cwd: '' })
+    assert.equal((await reread()).sessionId, 's2', '改绑必须落库')
+    await s.delete('oc_1')
+    assert.equal(await reread(), undefined, '解绑必须落库')
+    await s.close()
+    assert.equal(warnings.filter((w) => w.includes('退役')).length, 2)
+  })
+})

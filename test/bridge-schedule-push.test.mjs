@@ -282,7 +282,8 @@ test('unbound session posts nothing', async () => {
 
   const resolved = await host.resolve('session-X', async () => agentX)
   assert.equal(resolved, agentX)
-  assert.equal(agentX.listeners(), 0, '没有绑定 chat 的会话不挂任何监听')
+  await tick()
+  assert.equal(agentX.listeners(), 0, '反查不到 chat：监听随即摘掉')
   agentX.emit('agent/inbox/claimed', { message: scheduleMessage(reminderText('sch_1')), turn: 1 })
   await tick()
   agentX.emit('agent/assistant-stream', { frame: startFrame(1) })
@@ -341,6 +342,9 @@ test('schedule resolve never breaks delivery when the reverse lookup fails', asy
   const agentA = fakeAgent('session-A')
   const resolved = await host.resolve('session-A', async () => agentA)
   assert.equal(resolved, agentA)
+  agentA.emit('agent/inbox/claimed', { message: scheduleMessage(reminderText('sch_1')), turn: 1 })
+  await tick()
+  agentA.emit('agent/assistant-stream', { frame: startFrame(1) })
   assert.equal(agentA.listeners(), 0)
   assert.deepEqual(posted, [])
 })
@@ -386,4 +390,146 @@ test('schedule push still sees the agent when another activation owner resolves 
   await deliver(host, agentA, 2, reminderText('sch_1'))
   assert.equal(posted.length, 1)
   assert.equal(posted[0].title, '定时任务：日报')
+})
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+test('slow reverse lookup does not delay schedule delivery beyond 2s', async () => {
+  const host = fakeHost({ services: { schedule: scheduleService({ sch_1: '日报' }) } })
+  const { bridge, posted } = await makeBridge(host)
+  // PG 挂住：反查永远不返回
+  bridge.store.findChatBySession = () => new Promise(() => {})
+  bridge.scheduleLookupTimeoutMs = 30
+  const agentA = fakeAgent('session-A')
+
+  const began = Date.now()
+  const resolved = await host.resolve('session-A', async () => agentA)
+  const elapsed = Date.now() - began
+  assert.equal(resolved, agentA)
+  assert.ok(elapsed < 200, `瀑布立刻交回 agent，实际等了 ${elapsed}ms`)
+  assert.equal(bridge.scheduleLookupTimeoutMs <= 2000, true)
+
+  agentA.emit('agent/inbox/claimed', { message: scheduleMessage(reminderText('sch_1')), turn: 1 })
+  agentA.emit('agent/assistant-stream', { frame: startFrame(1) })
+  await sleep(60)
+  // 超时：不推，监听摘掉
+  assert.deepEqual(posted, [])
+  assert.equal(agentA.listeners(), 0)
+})
+
+test('default reverse lookup timeout is 2s', async () => {
+  const { bridge } = await makeBridge(fakeHost())
+  assert.equal(bridge.scheduleLookupTimeoutMs, 2000)
+})
+
+test('lookup that finishes after the turn started still posts every frame in order', async () => {
+  const host = fakeHost({ services: { schedule: scheduleService({ sch_1: '日报' }) } })
+  const { bridge, posted } = await makeBridge(host)
+  await bridge.store.set('oc_1', { sessionId: 'session-A', cwd: '' })
+  const real = bridge.store.findChatBySession.bind(bridge.store)
+  bridge.store.findChatBySession = async (id) => {
+    await sleep(20)
+    return real(id)
+  }
+  const agentA = fakeAgent('session-A')
+  await host.resolve('session-A', async () => agentA)
+  agentA.emit('agent/inbox/claimed', { message: scheduleMessage(reminderText('sch_1')), turn: 4 })
+  agentA.emit('agent/assistant-stream', { frame: startFrame(4) })
+  agentA.emit('agent/assistant-stream', { frame: chunkFrame() })
+  agentA.emit('agent/status', { status: 'idle' })
+  assert.deepEqual(posted, [], '反查结果出来之前不出卡')
+
+  await sleep(40)
+  assert.equal(posted.length, 1)
+  assert.equal(posted[0].chatId, 'oc_1')
+  assert.deepEqual(posted[0].card.frames.map((f) => f.type), ['start', 'chunk'])
+  assert.deepEqual(posted[0].card.finished, [{ status: 'done' }])
+  assert.equal(agentA.listeners(), 0)
+})
+
+test('schedule turn on a live session exposes no speaker identity', async () => {
+  const host = fakeHost({ services: { schedule: scheduleService({ sch_1: '日报' }) } })
+  const { bridge } = await makeBridge(host)
+  const agentA = fakeAgent('session-A')
+  bridge.agents.attach('oc_1', { agent: agentA }, 'session-A')
+  await bridge.store.set('oc_1', { sessionId: 'session-A', cwd: '' })
+  const turnRecord = { key: 'oc_1', chatId: 'oc_1', chatType: 'p2p', openId: 'ou_1', userId: 'u_1', title: '飞书 · 苏文广' }
+  bridge.turns.set('oc_1', turnRecord)
+  bridge.initiators.set('oc_1', { ...turnRecord })
+
+  // 入站轮：有身份（对照）
+  bridge.armTurn('oc_1')
+  agentA.emit('agent/assistant-stream', { frame: startFrame(1) })
+  assert.equal(bridge.identityOf(agentA).openId, 'ou_1')
+  agentA.emit('agent/status', { status: 'idle' })
+
+  // 定时任务轮：认领后、首帧后都没有身份
+  await host.resolve('session-A', async () => agentA)
+  agentA.emit('agent/inbox/claimed', { message: scheduleMessage(reminderText('sch_1')), turn: 2 })
+  assert.equal(bridge.identityOf(agentA), undefined)
+  await tick()
+  agentA.emit('agent/assistant-stream', { frame: { ...startFrame(2), attemptId: 'a2' } })
+  assert.equal(bridge.identityOf(agentA), undefined)
+  agentA.emit('agent/status', { status: 'idle' })
+
+  // 下一条入站消息恢复身份
+  bridge.armTurn('oc_1')
+  agentA.emit('agent/assistant-stream', { frame: { ...startFrame(3), attemptId: 'a3' } })
+  assert.equal(bridge.identityOf(agentA).openId, 'ou_1')
+})
+
+test('watch forwards only schedule deliveries and leaves on idle or dispose', async () => {
+  const host = fakeHost({ services: { schedule: scheduleService({ sch_1: '日报' }) } })
+  const { bridge, posted } = await makeBridge(host)
+  await bridge.store.set('oc_1', { sessionId: 'session-A', cwd: '' })
+
+  // 子agent 叫醒了被盯着的会话：不往 chat 发卡；idle 时摘监听
+  const agentA = fakeAgent('session-A')
+  await host.resolve('session-A', async () => agentA)
+  await tick()
+  agentA.emit('agent/inbox/claimed', { message: { source: { kind: 'subagent-settled', senderSessionId: 'abc123' } }, turn: 1 })
+  agentA.emit('agent/assistant-stream', { frame: startFrame(1) })
+  assert.deepEqual(posted, [])
+  agentA.emit('agent/status', { status: 'idle' })
+  assert.equal(agentA.listeners(), 0)
+
+  // agent 被释放：监听随之摘掉
+  const agentB = fakeAgent('session-A')
+  await host.resolve('session-A', async () => agentB)
+  await tick()
+  assert.ok(agentB.listeners() > 0)
+  agentB.emit('agent/disposed', {})
+  assert.equal(agentB.listeners(), 0)
+  assert.equal(bridge.scheduleWatches.size, 0)
+})
+
+test('watched schedule turn does not also open a card on the live chat key', async () => {
+  const host = fakeHost({ services: { schedule: scheduleService({ sch_1: '日报' }) } })
+  const { bridge, posted } = await makeBridge(host)
+  await bridge.store.set('oc_1', { sessionId: 'session-A', cwd: '' })
+  const agentA = fakeAgent('session-A')
+  // 先被 schedule 盯上，随后入站消息把同一个 agent 借进 live 池，并且已建好入站卡
+  await host.resolve('session-A', async () => agentA)
+  await tick()
+  bridge.agents.attach('oc_1', { agent: agentA }, 'session-A', { borrowed: true })
+  bridge.turns.set('oc_1', { key: 'oc_1', chatId: 'oc_1', chatType: 'p2p', title: '飞书 · 苏文广' })
+  bridge.armTurn('oc_1')
+  const inbound = bridge.cardFor('oc_1')
+
+  agentA.emit('agent/inbox/claimed', { message: scheduleMessage(reminderText('sch_1')), turn: 5 })
+  await tick()
+  agentA.emit('agent/assistant-stream', { frame: { ...startFrame(5), attemptId: 's5' } })
+  agentA.emit('agent/assistant-stream', { frame: { ...chunkFrame(), attemptId: 's5' } })
+
+  const scheduleCards = posted.filter((p) => p.key.startsWith('schedule:'))
+  assert.equal(scheduleCards.length, 1)
+  assert.equal(scheduleCards[0].title, '定时任务：日报')
+  assert.deepEqual(scheduleCards[0].card.frames.map((f) => f.type), ['start', 'chunk'])
+  assert.deepEqual(inbound.frames, [], '定时任务轮的帧不能进入站卡')
+
+  // 入站消息自己的那一轮照常进入站卡
+  agentA.emit('agent/assistant-stream', { frame: { ...startFrame(6), attemptId: 'i6' } })
+  agentA.emit('agent/assistant-stream', { frame: { ...chunkFrame(), attemptId: 'i6' } })
+  assert.deepEqual(inbound.frames.map((f) => f.type), ['start', 'chunk'])
+  assert.equal(posted.length, 2)
 })

@@ -35,6 +35,7 @@ function fakeBridge(options) {
   const calls = []
   const bridge = Object.create(FeishuBridge.prototype)
   bridge.expectTurn = new Map()
+  bridge.scheduleWatches = new Map()
   bridge.cards = new Map()
   bridge.liveCards = new Set()
   bridge.turns = new Map([[KEY, { key: KEY, chatId: KEY, title: '飞书: 起个子agent' }]])
