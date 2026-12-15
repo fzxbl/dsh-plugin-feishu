@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.3-internal.2
+
+- 更正查询姓名所需的应用身份权限 `contact:contact.base:readonly`。飞书返回 `99991672` 时在告警日志中提示检查该权限。
+
 ## 0.7.2-internal.5
 
 - **两个独立的群聊会话维度**：复用 `groupSessionScope: chat | user` 控制整群共享或按人隔离；
@@ -88,7 +92,7 @@
 ### 修正：提问人姓名又变回 open_id 尾号
 
 `resolveSenderName` 原来是 opt-in（`=== true`），profile 配置一旦被重建/漏写就静默退化。
-现在默认开启（`!== false`，仍可在插件页关掉）：解析失败（没开 `contact:user.base:readonly`
+现在默认开启（`!== false`，仍可在插件页关掉）：解析失败（没开 `contact:contact.base:readonly`
 或查不到人）只会在消息首行退化成 open_id 尾号，不报错、不拖慢投递，同一 open_id 缓存 10 分钟。
 顺手把**卡片标题**也接上了解析结果：`飞书 · 苏文广`，拿不到姓名才退回 `飞书 · dddce1`（原来标题永远是尾号，
 姓名只出现在消息首行前缀里）。

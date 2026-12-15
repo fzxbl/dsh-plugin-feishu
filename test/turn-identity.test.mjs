@@ -441,3 +441,18 @@ test('process：有待定主人时优先用它，用后清掉', async () => {
   assert.deepEqual(resolved, [[KEY, pending]])
   assert.equal(bridge.pendingOwners.has(KEY), false)
 })
+
+test('姓名查询缺少应用权限时提示正确权限，缓存期间不重复告警', async () => {
+  const warnings = []
+  const bridge = Object.assign(Object.create(FeishuBridge.prototype), {
+    config: { resolveSenderName: true },
+    names: new Map(),
+    api: { async userName() { throw Object.assign(new Error('Access denied'), { code: 99991672 }) } },
+    log: { warn: (...args) => warnings.push(args) },
+  })
+  assert.equal(await bridge.resolveSenderName('ou_test'), '')
+  assert.equal(await bridge.resolveSenderName('ou_test'), '')
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0][0], /contact:contact\.base:readonly/)
+  assert.deepEqual(warnings[0][1], { code: 99991672 })
+})
