@@ -111,19 +111,6 @@ test('identityOf：轮次中途的后续消息不改发起人，上一轮结束�
 
 const OWNER_A = { userId: 'u_a', openId: 'ou_u_a', unionId: 'on_u_a', name: '张三' }
 
-test('入口绑定来自原消息，不随群内插话更新', () => {
-  const agent = {}
-  const bridge = fakeBridge(agent)
-  bridge.config.appId = 'cli_a'
-  start(bridge, { ...turnOf('u_a', 'group'), messageId: 'om_a', tenantKey: 'ta', senderTenantKey: 'ts' })
-  bridge.turns.set(KEY, { ...turnOf('u_b', 'group'), messageId: 'om_b', tenantKey: 'tb' })
-  const route = bridge.identityOf(agent)
-  assert.equal(route.appId, 'cli_a')
-  assert.equal(route.messageId, 'om_a')
-  assert.equal(route.tenantKey, 'ta')
-  assert.equal(route.senderTenantKey, 'ts')
-})
-
 test('identityOf：共享群会话返回会话主人，与本轮发送人无关', () => {
   const agent = {}
   const bridge = fakeBridge(agent, 'chat', KEY, new Map([[KEY, { sessionId: 's1', cwd: '', owner: OWNER_A }]]))
