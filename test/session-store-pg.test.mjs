@@ -192,12 +192,12 @@ pgTest('findChatBySession still finds a session after its chat moved on', async 
     assert.deepEqual(await again.findChatBySession('s2'), { key: 'oc_1', chatId: 'oc_1', chatType: '' })
     assert.deepEqual(await again.findChatBySession('s9'), { key: 'chat:v2:oc_9:u:ou_x', chatId: 'oc_9', chatType: 'group' })
     await again.close()
-    // 只用现有表
+    // 退役绑定和当前绑定共用一张表，网页历史的长期索引独立保存
     const admin = new pg.Client({ connectionString: adminUrl })
     await admin.connect()
     const { rows } = await admin.query(`SELECT table_name FROM information_schema.tables WHERE table_schema = $1`, [schema])
     await admin.end()
-    assert.deepEqual(rows.map((r) => r.table_name), ['feishu_sessions'])
+    assert.deepEqual(rows.map((r) => r.table_name).sort(), ['feishu_session_origins', 'feishu_sessions'])
   })
 })
 
@@ -226,5 +226,32 @@ pgTest('a failing retired-row write does not lose the live binding', async () =>
     assert.equal(await reread(), undefined, '解绑必须落库')
     await s.close()
     assert.equal(warnings.filter((w) => w.includes('退役')).length, 2)
+  })
+})
+
+pgTest('private proof selects only that chat and the exact personal group suffix across /new and upgrade', async () => {
+  await withSchema(async url => {
+    const store = make(url)
+    await store.load()
+    const save = (key, sessionId, openId = 'ou_a') => store.set(key, { sessionId, cwd: '', owner: { openId } })
+    await save('oc_p', 'old')
+    await save('oc_shared', 'shared')
+    await save('oc_g:omt_thread:u:ou_a', 'thread')
+    await save('oc_g:u:ou_ab', 'bob', 'ou_ab')
+    await save('oc_g:u:ou_a', 'mismatch', 'ou_b')
+    await store.delete('oc_p')
+    await save('oc_p', 'new')
+    await store.pool.query('DROP TABLE feishu_session_origins')
+    await store.close()
+    const next = make(url)
+    await next.load()
+    try {
+      const ids = async () => (await next.personalSessions('ou_a','oc_p')).map(r => r.sessionId).sort()
+      assert.deepEqual(await ids(), ['new', 'old', 'thread'])
+      await next.delete('oc_p')
+      await next.pool.query("DELETE FROM feishu_sessions WHERE conv_key LIKE 'retired|%'")
+      assert.deepEqual(await ids(), ['new', 'old', 'thread'])
+      assert.deepEqual(await next.personalSessions('', 'oc_p'), [])
+    } finally { await next.close() }
   })
 })

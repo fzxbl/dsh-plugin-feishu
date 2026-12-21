@@ -184,3 +184,37 @@ test('only busy agents with steering enabled and available receive a steer', asy
     assert.deepEqual(seen, [expected])
   }
 })
+
+test('Web proof is private, single-use and does not create a turn or answer a pending question', async () => {
+  const { bridge, prompts } = harness({})
+  bridge.store.personalSessions = async () => []
+  const replies = []
+  bridge.api.sendText = async (_chat, reply) => replies.push(reply)
+  const send = type => bridge.process({ ...incoming(type), text: '/web' }, 'oc_group')
+  await send('group')
+  assert.doesNotMatch(replies[0], /[a-zA-Z0-9_-]{22}/)
+  await send('p2p')
+  const code = replies[1].split('\n')[1]
+  assert.match(code, /^[\w-]{22}$/)
+  assert.deepEqual(bridge.webSessions.redeem(code), { chatId: 'oc_group', openId: 'ou_asker' })
+  assert.equal(bridge.webSessions.redeem(code), undefined)
+  assert.equal(bridge.turns.size, 0)
+  assert.equal(prompts.length, 0)
+})
+
+test('a prompt sent from Web cannot be claimed by an inbound Feishu message, question or subagent', async t => {
+  const { bridge, prompts } = harness({})
+  const active = Symbol.for('dsh.feishu.webTurnActive')
+  globalThis[active] = id => id === 'web-1'
+  t.after(() => { delete globalThis[active] })
+  const agent = { session: { id: 'web-1' } }
+  bridge.store.get = () => ({ sessionId: agent.session.id })
+  bridge.agents.live.set('key', { agent, sessionId: 'web-1' })
+  bridge.turns.set('key', { chatId: 'oc_group' })
+  bridge.api.sendText = async () => {}
+  await bridge.process(incoming('p2p'), 'key')
+  bridge.onClaimed('key', { agent, turn: 2, message: { source: { kind: 'subagent-settled' } } })
+  assert.equal(bridge.turnOf(agent), undefined)
+  assert.equal(bridge.expectTurn.size, 0)
+  assert.deepEqual(prompts, [])
+})
