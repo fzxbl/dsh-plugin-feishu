@@ -185,21 +185,13 @@ test('only busy agents with steering enabled and available receive a steer', asy
   }
 })
 
-test('Web proof is private, single-use and does not create a turn or answer a pending question', async () => {
-  const { bridge, prompts } = harness({})
-  bridge.store.personalSessions = async () => []
-  const replies = []
-  bridge.api.sendText = async (_chat, reply) => replies.push(reply)
-  const send = type => bridge.process({ ...incoming(type), text: '/web' }, 'oc_group')
-  await send('group')
-  assert.doesNotMatch(replies[0], /[a-zA-Z0-9_-]{22}/)
-  await send('p2p')
-  const code = replies[1].split('\n')[1]
-  assert.match(code, /^[\w-]{22}$/)
-  assert.deepEqual(bridge.webSessions.redeem(code), { chatId: 'oc_group', openId: 'ou_asker' })
-  assert.equal(bridge.webSessions.redeem(code), undefined)
-  assert.equal(bridge.turns.size, 0)
-  assert.equal(prompts.length, 0)
+test('only private inbound events establish private chat identity, without a pairing command', async () => {
+  const { bridge } = harness({})
+  const seen = []
+  bridge.store.observePrivateChat = msg => seen.push(msg.senderOpenId)
+  await bridge.process(incoming('group'), 'group')
+  await bridge.process(incoming('p2p'), 'private')
+  assert.deepEqual(seen, ['ou_asker'])
 })
 
 test('a prompt sent from Web cannot be claimed by an inbound Feishu message, question or subagent', async t => {

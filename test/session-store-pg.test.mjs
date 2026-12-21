@@ -197,7 +197,7 @@ pgTest('findChatBySession still finds a session after its chat moved on', async 
     await admin.connect()
     const { rows } = await admin.query(`SELECT table_name FROM information_schema.tables WHERE table_schema = $1`, [schema])
     await admin.end()
-    assert.deepEqual(rows.map((r) => r.table_name).sort(), ['feishu_session_origins', 'feishu_sessions'])
+    assert.deepEqual(rows.map((r) => r.table_name).sort(), ['feishu_private_chats', 'feishu_session_origins', 'feishu_sessions'])
   })
 })
 
@@ -229,29 +229,32 @@ pgTest('a failing retired-row write does not lose the live binding', async () =>
   })
 })
 
-pgTest('private proof selects only that chat and the exact personal group suffix across /new and upgrade', async () => {
+pgTest('verified user_id selects only personal chats across /new and upgrade', async () => {
   await withSchema(async url => {
     const store = make(url)
     await store.load()
-    const save = (key, sessionId, openId = 'ou_a') => store.set(key, { sessionId, cwd: '', owner: { openId } })
+    const save = (key, sessionId, openId = 'ou_a', userId = 'alice') => store.set(key, { sessionId, cwd: '', owner: { openId, userId } })
+    await store.observePrivateChat({ chatType: 'p2p', chatId: 'oc_p', senderOpenId: 'ou_a', senderUserId: 'alice' })
+    await store.observePrivateChat({ chatType: 'group', chatId: 'oc_shared', senderOpenId: 'ou_a', senderUserId: 'alice' })
     await save('oc_p', 'old')
     await save('oc_shared', 'shared')
     await save('oc_g:omt_thread:u:ou_a', 'thread')
-    await save('oc_g:u:ou_ab', 'bob', 'ou_ab')
+    await save('oc_g:u:ou_ab', 'bob', 'ou_ab', 'bob')
     await save('oc_g:u:ou_a', 'mismatch', 'ou_b')
     await store.delete('oc_p')
     await save('oc_p', 'new')
-    await store.pool.query('DROP TABLE feishu_session_origins')
+    await store.pool.query("UPDATE feishu_session_origins SET owner_user_id='' WHERE session_id='new'")
     await store.close()
     const next = make(url)
     await next.load()
     try {
-      const ids = async () => (await next.personalSessions('ou_a','oc_p')).map(r => r.sessionId).sort()
+      const ids = async () => (await next.personalSessions('alice')).map(r => r.sessionId).sort()
       assert.deepEqual(await ids(), ['new', 'old', 'thread'])
       await next.delete('oc_p')
       await next.pool.query("DELETE FROM feishu_sessions WHERE conv_key LIKE 'retired|%'")
       assert.deepEqual(await ids(), ['new', 'old', 'thread'])
-      assert.deepEqual(await next.personalSessions('', 'oc_p'), [])
+      for (const id of ['', undefined, 'ALICE', 'ou_a', 'mallory']) assert.deepEqual(await next.personalSessions(id), [])
+      assert.deepEqual(await next.personalSessions('bob'), [{sessionId:'bob',source:'group'}])
     } finally { await next.close() }
   })
 })
