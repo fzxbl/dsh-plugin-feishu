@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import settings from '../lib/manager-settings.json' with { type: 'json' }
 import { Config } from '../lib/schema.js'
 
 // 这一组用例守的是「插件页有没有配置表单」：DSH 只为 volatile 字段生成表单，
@@ -59,5 +60,29 @@ test('cardNs / callbackListen 默认空且标了 volatile', () => {
     assert.ok(dict[key], key + ' 不在 schema 里')
     assert.equal(dict[key].meta?.default, '')
     assert.equal(dict[key].meta?.volatile, true)
+  }
+})
+
+test('控制面字段与插件配置类型和范围一致，联动字段在同一组', () => {
+  const seen = new Set()
+  for (const { fields } of settings) {
+    for (const field of fields) {
+      const schema = Config.dict[field.key]
+      assert.ok(schema && field.help && field.label, field.key)
+      assert.ok(!seen.has(field.key), field.key)
+      seen.add(field.key)
+      if (field.kind === 'switch') assert.equal(schema.type, 'boolean')
+      if (field.kind === 'integer') {
+        assert.equal(schema.type, 'number')
+        assert.equal(field.min, schema.meta.min)
+        assert.equal(field.max, schema.meta.max)
+      }
+      if (field.kind === 'select') {
+        for (const { value } of field.options) assert.equal(schema(value).get(), value)
+      }
+      if (field.requiresPositive) {
+        assert.ok(fields.some(f => f.key === field.requiresPositive && f.kind === 'integer'))
+      }
+    }
   }
 })

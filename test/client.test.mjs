@@ -228,3 +228,27 @@ test('separateThreadSessions 是 advanced 布尔开关，可保存显式 false',
   const ops = mod.buildOps({ ...mod.draftOf({}), separateThreadSessions: false }, {})
   assert.equal(ops.find((op) => op.path[0] === 'separateThreadSessions').value, false)
 })
+
+test('控制面注册托管配置页，普通 dsh 仍注册原设置页', () => {
+  const mod = loadClient()
+  function componentFor(settings) {
+    let component
+    const form = { getSnapshot: () => ({ settings }) }
+    const ctx = {
+      slots: {
+        inject: (name, fn) => name === 'plugins.bundle.config' && fn(),
+        register: (options, view) => { component = view },
+      },
+      inject: (_, fn) => fn({
+        configForms: { get: () => form, whileServed: (_, register) => register() },
+        effect: fn => fn(),
+      }),
+    }
+    mod.apply(ctx)
+    return component
+  }
+  assert.equal(componentFor(undefined), mod.FeishuSettingsPage)
+  const managed = componentFor([{ title: 'test', fields: [] }])
+  assert.equal(typeof managed, 'function')
+  assert.notEqual(managed, mod.FeishuSettingsPage)
+})
