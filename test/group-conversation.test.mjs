@@ -170,3 +170,17 @@ test('final-only failure never exposes a draft', async () => {
   await card.finish({ status: 'failed', note: '失败' })
   assert.equal(sent.body.elements[0].content, '失败')
 })
+
+test('only busy agents with steering enabled and available receive a steer', async () => {
+  for (const [mode, status, capable, expected] of [
+    ['steer', 'running', true, 'steer'], ['steer', 'idle', true, 'queue'],
+    ['steer', 'running', false, 'queue'], [undefined, 'running', true, 'queue'],
+  ]) {
+    const { bridge } = harness({ busyMessageMode: mode })
+    const seen = []
+    bridge.agents.resolve = async () => ({ status, session: { id: 'session' },
+      followup: () => seen.push('queue'), steer: capable ? () => seen.push('steer') : undefined })
+    await bridge.process(incoming('p2p'), 'key')
+    assert.deepEqual(seen, [expected])
+  }
+})

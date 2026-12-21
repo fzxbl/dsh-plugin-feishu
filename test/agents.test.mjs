@@ -400,3 +400,12 @@ test('活会话记住主人：新建取调用方，恢复与借用取映射里�
 
   assert.equal(created.pool.ownerOf('oc_none'), undefined)
 })
+
+test('restoring a session keeps its original preset after the channel default changes', async () => {
+  const selected = []
+  const presets = { async resolve(id) { selected.push(id); return { id } }, async mount() {} }
+  const { pool } = makePool(undefined, { presets, config: { agentPreset: 'standard' },
+    saved: { sessionId: 'session-saved', cwd: '/tmp' }, observation: { header: { agentPreset: 'minimal' }, events: [] } })
+  await pool.resolve('chat-x')
+  assert.deepEqual(selected, ['minimal'])
+})
