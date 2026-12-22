@@ -23,6 +23,7 @@ test('schema 里的默认值与运行期默认值一致', () => {
   assert.equal(dict.streamIntervalMs.meta?.default, 700)
   assert.equal(dict.maxReplyChars.meta?.default, 8000)
   assert.equal(dict.requireMentionInGroup.meta?.default, true)
+  assert.equal(dict.allowGroupHistoryTool.meta?.default, false)
   assert.equal(dict.domain.meta?.default, 'https://open.feishu.cn')
   // 留空 = 跟随 dsh 默认权限，不能把所有人默认放开沙箱
   assert.equal(dict.permissionPreset.meta?.default, '')
@@ -80,6 +81,7 @@ test('控制面字段与插件配置类型和范围一致，联动字段在同�
       if (field.kind === 'select') {
         for (const { value } of field.options) assert.equal(schema(value).get(), value)
       }
+      if (field.orEnabled) assert.ok(fields.some(f => f.key === field.orEnabled && f.kind === 'switch'))
       if (field.requiresPositive) {
         assert.ok(fields.some(f => f.key === field.requiresPositive && f.kind === 'integer'))
       }

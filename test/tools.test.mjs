@@ -48,13 +48,14 @@ function tools() {
   return { sent, approvalCalls, list, byName: (name) => list.find((tool) => tool.name === name) }
 }
 
-test('构造出四个工具，名字稳定', () => {
+test('构造出五个工具，名字稳定', () => {
   const { list } = tools()
   assert.deepEqual(list.map((tool) => tool.name), [
     'feishu_identity',
     'feishu_send',
     'feishu_learn_approval_submit',
     'feishu_learn_approval_status',
+    'feishu_read_group_history',
   ])
 })
 
@@ -65,6 +66,7 @@ test('输出 schema 是显式闭合对象（宿主强制要求 additionalPropert
     byName('feishu_send'),
     byName('feishu_learn_approval_submit'),
     byName('feishu_learn_approval_status'),
+    byName('feishu_read_group_history'),
   ]) {
     assert.equal(tool.output.schema.type, 'object')
     assert.equal(tool.output.schema.additionalProperties, false)
@@ -168,10 +170,10 @@ test('注册时带上 when 守卫：只对飞书会话可见', () => {
   const ctx = { tools: { register(definition, options) { captured.push({ definition, options }) } } }
 
   const count = registerFeishuTools({ ctx, registry, log: silentLog, defineTool: fakeDefine })
-  assert.equal(count, 4)
-  assert.equal(captured.length, 4)
+  assert.equal(count, 5)
+  assert.equal(captured.length, 5)
   for (const item of captured) {
-    assert.equal(item.options.when({ agent }), true)
+    assert.equal(item.options.when({ agent }), item.definition.name !== 'feishu_read_group_history')
     assert.equal(item.options.when({ agent: other }), false)
     assert.equal(item.options.when(undefined), false)
   }

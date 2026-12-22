@@ -201,8 +201,9 @@ export DSH_FEISHU_APP_SECRET=xxxxxxxxxxxxxxxxxxxx
 | `requireMentionInGroup` | `true` | 群聊是否必须 @ 机器人才响应 |
 | `streamIntervalMs` | `700` | 卡片流式刷新间隔（毫秒），飞书侧限频，不建议低于 200 |
 | `maxReplyChars` | `8000` | 单张卡片正文上限，超出截断并在文末提示 |
-| `groupHistoryCount` | `0` | 0 关闭。群内 @ 时读取之前最多 50 条可用消息，按时间正序作为上下文。权限不足或超时直接跳过 |
-| `includeBotMessages` | `true` | 计入机器人发送的文字、富文本和卡片正文。关闭后只计入用户发言 |
+| `groupHistoryCount` | `0` | 群内 @ 时默认加载的群消息条数，范围 0 至 50。0 表示不预加载 |
+| `allowGroupHistoryTool` | `false` | 允许模型使用 `feishu_read_group_history` 读取更早的群消息。可独立于默认条数开启 |
+| `includeBotMessages` | `true` | 默认加载和按需读取都计入机器人发送的文字、富文本和卡片正文。关闭后只计入用户发言 |
 | `groupReplyMode` | `quote` | `quote` 引用原消息并 @ 提问人，`thread` 以话题回复原消息。私聊与定时推送不引用群消息 |
 | `finalOnly` | `true` | 只在本轮结束时投递最终答案，保留必要的提问、确认和错误提示。关闭后才使用下方流式选项 |
 | `progressMode` | `steps` | 执行过程清单的显示方式：`steps` 完整清单、`action` 只显示当前正在跑的一步、`off` 关闭（卡片上不再出现折叠面板） |
@@ -273,7 +274,9 @@ dsh --profile web          # 启动后日志里应看到：feishu: 飞书长连�
 
 ## 行为说明
 
-群历史需要 `im:message.group_msg` 和消息读取权限（如 `im:message:readonly`）。仅接收包含机器人在内的群消息事件的权限无法替代它。历史作为上下文进入会话，不会取得本轮发言人身份。每次最多查询 5 页、等待 3 秒，每条最多 2,000 字符，总计最多 20,000 字符。
+群历史需要 `im:message.group_msg` 和消息读取权限（如 `im:message:readonly`）。仅接收包含机器人在内的群消息事件的权限无法替代它。其他成员的发言会作为上下文进入会话，不能用作本轮授权。每批最多查询 5 页、等待 3 秒，每条最多 2,000 字符，每批最多 20,000 字符。预加载失败时仍投递原问题。
+
+例如，设置 `groupHistoryCount: 5` 和 `allowGroupHistoryTool: true` 后，群内 @ 时先加载最近 5 条。若讨论的开头仍不清楚，模型可调用 `feishu_read_group_history` 继续往前查。默认加载 0 条时，第一次调用从提问前开始。工具只接受可选的 `count`（默认 20，范围 1 至 50），每轮最多调用 3 次。每批结果按时间正序排列，`hasMore` 表示本轮能否继续读取。插件在内存中维护分页位置，模型不能选择群或指定分页令牌。私聊、未 @、网页续聊和定时任务均不提供该工具。
 
 默认不会创建进行中的回复卡，可用 `/stop` 中断。下方涉及流式更新、进度面板和停止按钮的说明适用于 `finalOnly=false`。
 
