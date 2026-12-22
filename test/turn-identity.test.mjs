@@ -414,6 +414,7 @@ test('停止按钮 scope=chat：保持上游行为，任何人可停', () => {
 })
 
 function processable(bridge, resolved) {
+  bridge.api = { chatName: async () => '' }
   bridge.isAllowed = () => true
   bridge.questions = { cancel() {}, pendingFor: () => false }
   bridge.resolveSenderName = async (openId) => 'name-' + openId

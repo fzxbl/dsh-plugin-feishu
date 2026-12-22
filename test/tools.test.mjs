@@ -70,7 +70,8 @@ test('输出 schema 是显式闭合对象（宿主强制要求 additionalPropert
   ]) {
     assert.equal(tool.output.schema.type, 'object')
     assert.equal(tool.output.schema.additionalProperties, false)
-    assert.equal(tool.output.schema.properties.ok.required, true)
+    if (tool.name === 'feishu_read_group_history') assert.deepEqual(tool.output.schema.required, ['ok'])
+    else assert.equal(tool.output.schema.properties.ok.required, true)
     assert.equal(typeof tool.output.render, 'function')
   }
 })

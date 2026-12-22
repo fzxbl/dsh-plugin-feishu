@@ -17,12 +17,18 @@ test('写入后能被新实例读回', async () => {
   const first = new SessionStore(path, silentLog)
   await first.load()
   await first.set('oc_1', { sessionId: 'session-1', cwd: '/tmp' })
+  const checkpoint = { at: 1234, id: 'om_1', ids: ['om_0', 'om_1'] }
+  await first.saveGroupHistory('oc_1', 'session-1', checkpoint)
 
   const second = new SessionStore(path, silentLog)
   await second.load()
   const value = second.get('oc_1')
   assert.equal(value.sessionId, 'session-1')
   assert.equal(value.cwd, '/tmp')
+  assert.deepEqual(value.groupHistory, checkpoint)
+  await second.set('oc_1', { sessionId: 'session-2' })
+  await second.saveGroupHistory('oc_1', 'session-1', checkpoint)
+  assert.equal(second.get('oc_1').groupHistory, undefined)
   assert.ok(value.updatedAt > 0)
 
   const raw = JSON.parse(await readFile(path, 'utf8'))
