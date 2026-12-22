@@ -138,7 +138,8 @@ test('only new messages since the previous mention, no overlap, own replies or b
   assert.doesNotMatch(text, /已附加|同毫秒旧|cli_test|ou_self|未读取的旧消息|om_second/)
   claim(2)
   assert.equal(visible(), true)
-  assert.deepEqual((await call()).messages.map(r => r.text), ['未读取的旧消息', '同毫秒旧'])
+  // Explicit queries are not restricted by a previous turn's preload window.
+  assert.deepEqual((await call()).messages.map(r => r.text), ['未读取的旧消息', '已附加', '同毫秒旧', 'question'])
   await bridge.process({ ...incoming(), messageId: 'om_third', createdAt: ts + 10 }, 'key')
   assert.equal(queued[0].content[0].text, '【飞书 · 群聊 · ou_asker】\n请总结')
 })
@@ -353,7 +354,7 @@ test('history tool continues past the preloaded rows, including a partial page a
   claim()
   assert.equal(visible(), true)
   assert.equal(tool.parameters.type, 'object')
-  assert.deepEqual(Object.keys(tool.parameters.properties), ['count'])
+  assert.deepEqual(Object.keys(tool.parameters.properties), ['count', 'before'])
   const first = await call({ count: 1, chatId: 'other', pageToken: 'evil' })
   assert.deepEqual(first.messages.map(r => r.text), ['较早'])
   assert.equal(first.hasMore, true)
@@ -374,7 +375,7 @@ test('an enabled mention retains its native tool even if all messages were prelo
   await bridge.process(incoming(), 'key')
   claim()
   assert.equal(visible(), true)
-  assert.deepEqual(await call(), { ok: false, hasMore: false, reason: '本轮没有可继续读取的群消息' })
+  assert.deepEqual(await call(), { ok: false, hasMore: false, reason: '当前查询没有更多消息，可指定 before 按时间重新查询' })
   assert.equal(calls.length, 1)
 })
 
@@ -508,4 +509,92 @@ test('rejects overlapping reads, redacts Feishu failures and discards late resul
     assert.equal(result.ok, false)
     assert.doesNotMatch(JSON.stringify(result), /secret/)
   }
+})
+
+test('a mention in a topic sees the preceding reply once, and the native tool can reach other topics before /new', async () => {
+  const { bridge, queued, claim, call } = historyHarness({ groupHistoryCount: 10 })
+  const calls = []
+  const topic = { thread_id: 'omt_current' }
+  const root = item('/new', -500, 'user', topic)
+  const other = item('群里的另一个话题', -700, 'user', { thread_id: 'omt_other' })
+  bridge.api.fetch = async url => {
+    const params = new URL(url).searchParams
+    calls.push(params)
+    const items = {
+      oc_group: [item('主群消息', -50), root, other, item('外群', -800, 'user', { chat_id: 'oc_other', thread_id: 'omt_unknown' })],
+      omt_current: [
+        item('提问之后', 1, 'user', topic), item('question', 0, 'user', topic),
+        item('今天是冬至', -10, 'user', topic),
+        item('机器人自己的回答', -20, 'app', { ...topic, sender: { id: 'cli_test', sender_type: 'app' } }),
+        root,
+      ],
+      omt_other: [
+        item('别的群', -510, 'user', { chat_id: 'oc_other', thread_id: 'omt_other' }),
+        item('话题不匹配', -520, 'user', { thread_id: 'omt_unknown' }),
+        item('之前的讨论', -600, 'user', { thread_id: 'omt_other' }), other,
+      ],
+    }[params.get('container_id')]
+    return Response.json({ code: 0, data: { items } })
+  }
+  await bridge.process({ ...incoming(), threadId: 'omt_current', rootId: root.message_id }, 'key')
+  const rows = JSON.parse(queued[0].content[0].text.split('\n')[2])
+  assert.deepEqual(rows.map(row => row.text), ['群里的另一个话题', '/new', '主群消息', '今天是冬至'])
+  assert.equal(rows.at(-1).topic, true)
+  assert.equal(calls.length, 2)
+  claim()
+  const next = await call({ count: 20, threadId: 'omt_unknown', chatId: 'oc_other' })
+  assert.deepEqual(next.messages.map(row => row.text), ['之前的讨论'])
+  assert.equal(next.hasMore, false)
+  assert.deepEqual(calls.map(p => p.get('container_id')).sort(), ['oc_group', 'omt_current', 'omt_other'])
+  for (const params of calls) {
+    const group = params.get('container_id') === 'oc_group'
+    assert.equal(params.get('container_id_type'), group ? 'chat' : 'thread')
+    assert.equal(params.has('end_time'), group)
+    assert.equal(params.get('sort_type'), 'ByCreateTimeDesc')
+  }
+  assert.equal((await call({ before: 'yesterday' })).ok, false)
+  const before = await call({ before: new Date(ts - 500).toISOString() })
+  assert.deepEqual(before.messages.map(m => m.text), ['群里的另一个话题', '之前的讨论'])
+  assert.equal(before.messages.every(m => Date.parse(m.time) < ts - 500), true)
+  const recent = await call({ before: new Date(ts + 86400000).toISOString() })
+  assert.equal(recent.messages.at(-1).text, '今天是冬至')
+  assert.equal(recent.callsLeft, 0)
+  assert.equal((await call({ before: new Date(ts).toISOString() })).ok, false)
+})
+
+test('a root message ID is resolved to the real thread ID and per-container pagination stays independent', async () => {
+  const requests = []
+  const api = {
+    getMessage: async id => ({ message_id: id, chat_id: 'oc_group', thread_id: 'omt_current' }),
+    listMessages: async (chat, time, count, token, signal, topic) => {
+      requests.push([topic, token])
+      if (topic) return token ? { items: [item('更早的回复', -6)] }
+        : { items: [item('后来', 1), item('最近的回复', -2)], has_more: true, page_token: 'topic-token' }
+      return token ? { items: [item('更早的主群消息', -5)] }
+        : { items: [item('主群消息', -1)], has_more: true, page_token: 'chat-token' }
+    },
+  }
+  const prepared = await prepareGroupHistory(api, { groupHistoryCount: 2, allowGroupHistoryTool: true },
+    { ...incoming(), rootId: 'om_root', threadId: 'om_root' }, '提问', log)
+  assert.deepEqual(JSON.parse(prepared.prompt.split('\n')[1]).map(m => m.text), ['最近的回复', '主群消息'])
+  const next = await prepared.readMore()
+  assert.deepEqual(next.messages.map(m => m.text), ['更早的回复', '更早的主群消息'])
+  assert.equal(requests.length, 4)
+  assert.ok(requests.some(([id, token]) => id === 'omt_current' && token === 'topic-token'))
+  assert.ok(requests.some(([id, token]) => !id && token === 'chat-token'))
+})
+
+test('a topic can supply the preload when chat lookup fails and the tool retries only the failed source', async () => {
+  let chats = 0
+  const api = { listMessages: async (_, __, ___, ____, signal, topic) => {
+    if (topic) return { items: [item('话题消息', -1)] }
+    if (!chats++) throw new Error('private')
+    return { items: [item('主群', -2)] }
+  } }
+  const prepared = await prepareGroupHistory(api, { groupHistoryCount: 1, allowGroupHistoryTool: true },
+    { ...incoming(), threadId: 'omt_self' }, '提问', log)
+  assert.match(prepared.prompt, /话题消息/)
+  assert.doesNotMatch(prepared.prompt, /private/)
+  assert.deepEqual((await prepared.readMore()).messages.map(m => m.text), ['主群'])
+  assert.equal(chats, 2)
 })
