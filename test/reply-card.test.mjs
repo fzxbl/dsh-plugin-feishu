@@ -583,11 +583,11 @@ test('隐藏过程时，卡片按心跳更新且不发送中间文本、工具�
   t.mock.timers.tick(700)
   await card.writes
   assert.equal(api.calls.filter(([op]) => op === 'status').length, 1)
-  assert.match(api.calls.at(-1)[2], /思考 1 轮\n工具调用 3 次 · 成功 1 次 · 失败 1 次/)
+  assert.equal(api.calls.at(-1)[2], "<font color='grey'>💭 1 · 🔧 3 · ✅ 1 · ❌ 1 · 0s</font>")
   now = 15000
   t.mock.timers.tick(14300)
   await card.writes
-  assert.match(api.calls.at(-1)[2], /已用 00:15/)
+  assert.match(api.calls.at(-1)[2], /💭 1 · 🔧 3 · ✅ 1 · ❌ 1 · 15s/)
   assert.deepEqual(api.calls.map(([op]) => op), ['createCard', 'sendCard', 'status', 'status'])
   await card.finish()
   const final = api.calls.at(-1)[2]
@@ -596,6 +596,28 @@ test('隐藏过程时，卡片按心跳更新且不发送中间文本、工具�
   assert.doesNotMatch(JSON.stringify(api.calls), /private|隐藏旁白|不应展示的推理|执行过程/)
   assert.equal(card.heartbeatTimer, undefined)
   assert.equal(card.timer, undefined)
+})
+
+test('隐藏模式用一行图标展示统计和耗时，收尾沿用相同格式', async () => {
+  const api = makeApi()
+  let now = 0
+  const card = makeCard(api, { finalOnly: true, now: () => now })
+  await card.start()
+  modelStep(card, 0, 'a', '旁白', undefined, 'tool-calls')
+  for (let n = 0; n < 8; n++) {
+    const callId = 'id-' + n
+    card.trackToolCall({ callId })
+    card.trackToolResult({ callId, ok: n !== 0 })
+  }
+  modelStep(card, 1, 'b', '答案')
+  now = 483000
+  const line = "<font color='grey'>💭 2 · 🔧 8 · ✅ 7 · ❌ 1 · 8m 3s</font>"
+  assert.equal(card.statusLine(), line)
+  now += 3600000
+  assert.match(card.statusLine(), /1h 8m 3s/)
+  now = 483000
+  await card.finish()
+  assert.equal(api.calls.at(-1)[2].body.elements.find(e => e.element_id === 'status').content, line)
 })
 
 for (const finalOnly of [true, false]) {
@@ -614,7 +636,7 @@ for (const finalOnly of [true, false]) {
     assert.equal(elements.at(-2).tag, 'hr')
     assert.equal(elements.at(-1).text.content, '本轮 Token 1,200（输入 1,110 · 输出 90）\n上下文 1,000 / 10,000（10%） · 模型 model_v2')
     if (finalOnly) {
-      assert.match(elements[0].content, /思考 2 轮/)
+      assert.match(elements[0].content, /💭 2 · 🔧 0 · ✅ 0 · ❌ 0/)
       assert.doesNotMatch(JSON.stringify(api.calls), /旁白|废稿|不应展示的推理/)
     }
   })

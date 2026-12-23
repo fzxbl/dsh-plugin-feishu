@@ -96,12 +96,12 @@ test('startInstance 把 ctx 交给致命处理', async () => {
   assert.equal(seen[0], ctx)
 })
 
-test('readAll 快照包含 cardNs / callbackListen', () => {
+test('readAll 快照包含 cardNs / callbackListen / conversationUrl', () => {
   const source = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
   const start = source.indexOf('const readAll = ()')
   const end = source.indexOf('\n  })\n', start)
   const body = source.slice(start, end)
-  for (const key of ['cardNs', 'callbackListen']) {
+  for (const key of ['cardNs', 'callbackListen', 'conversationUrl']) {
     assert.match(body, new RegExp('\\b' + key + ': readField\\(raw\\.' + key + '\\b'), key + ' 漏在 readAll 快照之外')
   }
 })

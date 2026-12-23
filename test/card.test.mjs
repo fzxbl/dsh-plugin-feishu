@@ -6,8 +6,39 @@ import {
   PROGRESS_PANEL_ID,
   TRUNCATED_MARK,
   buildCard,
+  conversationLink,
   clipText,
 } from '../lib/card.js'
+
+test('底部会话链接编码 Markdown 和查询参数，未配置时不跳转', () => {
+  const base = 'https://agents.example/conversations/abc'
+  assert.equal(conversationLink(base, 'session-1&x=2'), base + '?session=session-1%26x%3D2')
+  assert.equal(conversationLink(base + '(new)', 's)'), base + '%28new%29?session=s%29')
+  assert.equal(conversationLink(base, ''), undefined)
+  for (const url of ['', 'bad', 'javascript:alert(1)', 'https://a:b@host/path', base + '?token=example', base + '#hash']) {
+    assert.equal(conversationLink(url, 'session-1'), undefined)
+  }
+  assert.equal('card_link' in buildCard({ status: 'done' }), false)
+})
+
+test('等待选择时保留个人会话入口和独立的停止按钮', () => {
+  const sessionUrl = 'https://agents.example/conversations/abc?session=s'
+  const paused = buildCard({ status: 'paused', sessionUrl, key: 'chat', mention: 'ou_asker' })
+  assert.equal(paused.body.elements.at(-2).tag, 'hr')
+  const stop = paused.body.elements.at(-3)
+  const link = paused.body.elements.at(-1)
+  assert.equal(stop.behaviors[0].value.dshstop, 'chat')
+  assert.equal(link.content, '[Web 端查看](' + sessionUrl + ')\n仅提问人可查看')
+  assert.equal('card_link' in paused, false)
+  assert.doesNotMatch(JSON.stringify(paused), /<at /)
+})
+
+test('隐藏过程时停止在分隔线上方，未配置链接也能刷新底部统计', () => {
+  const card = buildCard({ status: 'running', statusOnly: true, statusLine: '💭 0', key: 'chat', mention: 'ou_asker' })
+  assert.deepEqual(card.body.elements.map(e => e.element_id || e.tag), ['button', 'hr', 'status'])
+  assert.equal(card.body.elements.at(-1).content, '💭 0')
+  assert.doesNotMatch(JSON.stringify(card), /<at /)
+})
 
 test('running 卡片开启流式并指定正文元件 id', () => {
   const card = buildCard({ status: 'running', title: '提问 · 123456', body: '第一段', streaming: true })

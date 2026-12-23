@@ -214,7 +214,8 @@ for (const groupReplyMode of ['quote', 'thread']) {
     assert.equal(target.pathname, '/open-apis/im/v1/messages/om_question/reply')
     assert.equal(body.reply_in_thread, groupReplyMode === 'thread')
     assert.equal(JSON.parse(body.content).data.card_id, 'card_1')
-    assert.match(calls[1].body.data, /思考 0 轮/)
+    assert.match(calls[1].body.data, /💭 0 · 🔧 0 · ✅ 0 · ❌ 0 · 0s/)
+    assert.doesNotMatch(calls[1].body.data, /<at /)
     assert.match(calls[1].body.data, /停止/)
     const session = { id: 'session', requestContext: () => ({ model: 'selected-model', contextWindow: 10000 }) }
     bridge.agents.live.set('key', { sessionId: session.id, agent: { session } })
@@ -229,7 +230,8 @@ for (const groupReplyMode of ['quote', 'thread']) {
     event('tool/ptc-dispatch', { subCallId: 'sub', isError: true, content: 'secret-error' })
     event('tool/result', { message: { toolCallId: 'root', isError: false, content: 'secret-result' } })
     await card.flushNow()
-    assert.match(calls.at(-1).body.content, /思考 1 轮\n工具调用 2 次 · 成功 1 次 · 失败 1 次/)
+    assert.match(calls.at(-1).body.content, /💭 1 · 🔧 2 · ✅ 1 · ❌ 1/)
+    assert.doesNotMatch(JSON.stringify(calls), /<at /)
     step(bridge, 1, '废稿', 'stop', 'abandoned')
     step(bridge, 2, '最终答案')
     await card.flushNow()
@@ -266,12 +268,74 @@ test('no tool preambles on empty final step, private replies remain unthreaded',
   assert.match(calls.at(-1).body.card.data, /单聊/)
 })
 
-test('streaming mode uses CardKit, retains the mention on updates, and uses message reply', async () => {
+const conversationUrl = 'https://agents.example/conversations/abc'
+const asker = { userId: 'employee', openId: 'ou_asker' }
+for (const [finalOnly, chatType, key] of [[true, 'group', 'oc_group:u:ou_asker'], [false, 'p2p', 'oc_group']]) {
+  test('the running and final footers link to the same personal session, finalOnly=' + finalOnly, async () => {
+    const { bridge, calls } = harness({ conversationUrl, finalOnly, groupSessionScope: 'user' })
+    bridge.agents.live.set(key, { sessionId: 'session', owner: asker })
+    await bridge.process({ ...incoming(chatType), senderUserId: asker.userId }, key)
+    const card = bridge.cards.get(key)
+    await card.start()
+    const running = JSON.parse(calls[0].body.data)
+    assert.doesNotMatch(calls[0].body.data, /card_link|本轮 Token|<at /)
+    assert.equal(running.body.elements.at(-2).tag, 'hr')
+    assert.equal(running.body.elements.filter(e => e.tag === 'hr').length, 1)
+    const button = running.body.elements.at(-3)
+    assert.equal(button.tag, 'button')
+    const [stats, runningLink] = running.body.elements.at(-1).columns.map(c => c.elements[0])
+    assert.equal(stats.element_id, 'status')
+    const stop = button.behaviors[0]
+    assert.equal(stop.type, 'callback')
+    assert.equal(stop.value.dshstop, key)
+    assert.equal(runningLink.content, '[Web 端查看](' + conversationUrl + '?session=session)\n仅提问人可查看')
+    if (finalOnly) {
+      assert.deepEqual(running.body.elements.map(e => e.tag), ['button', 'hr', 'column_set'])
+      assert.match(stats.content, /💭 0 · 🔧 0/)
+      card.trackToolCall({ callId: 't1' })
+      await card.flushNow()
+      assert.match(calls.at(-1).url.pathname, /\/elements\/status\/content$/)
+      assert.match(calls.at(-1).body.content, /💭 0 · 🔧 1/)
+      assert.doesNotMatch(JSON.stringify(calls), /<at /)
+    }
+    bridge.turns.get(key).sessionId = 'later'
+    bridge.agents.live.delete(key)
+    await card.finish()
+    const done = JSON.parse(calls.at(-1).body.card.data)
+    assert.equal('card_link' in done, false)
+    assert.equal(JSON.stringify(done).match(/<at id=ou_asker>/g)?.length ?? 0, chatType === 'group' ? 1 : 0)
+    assert.equal(done.body.elements.at(-2).tag, 'hr')
+    const footer = done.body.elements.at(-1)
+    assert.equal(footer.tag, 'column_set')
+    const usage = footer.columns[0].elements[0]
+    assert.equal(usage.text.tag, 'plain_text')
+    assert.match(usage.text.content, /本轮 Token .*\n上下文 .*模型 /)
+    const link = footer.columns[1].elements[0]
+    assert.equal(link.tag, 'markdown')
+    assert.deepEqual(link, runningLink)
+    assert.equal(JSON.stringify(done).split(conversationUrl).length, 2)
+    assert.doesNotMatch(link.content, /employee|ou_asker/)
+  })
+}
+
+test('shared group, unknown sender, different owner and scheduled turns have no personal link', () => {
+  const { bridge } = harness({ conversationUrl })
+  for (const key of ['oc_group', 'oc_group:u:ou_asker']) {
+    bridge.agents.live.set(key, { sessionId: 'session', owner: asker })
+  }
+  const question = { chatType: 'group', ...asker }
+  assert.equal(bridge.replySessionUrl('oc_group', question), undefined)
+  assert.equal(bridge.replySessionUrl('oc_group:u:ou_asker', { ...question, userId: '' }), undefined)
+  assert.equal(bridge.replySessionUrl('oc_group:u:ou_asker', { ...question, userId: 'bob' }), undefined)
+  assert.equal(bridge.replySessionUrl('oc_group:u:ou_asker', undefined), undefined)
+})
+
+test('streaming mode quotes the message immediately but adds the mention only at the end', async () => {
   const { bridge, calls } = harness({ finalOnly: false })
   await bridge.process(incoming(), 'key')
   const card = bridge.cards.get('key')
   await card.start()
-  assert.match(calls[0].body.data, /<at id=ou_asker>/)
+  assert.doesNotMatch(calls[0].body.data, /<at /)
   assert.equal(calls[1].url.pathname, '/open-apis/im/v1/messages/om_question/reply')
   assert.equal(calls[1].body.reply_in_thread, false)
   step(bridge, 0, '完成')
@@ -647,8 +711,7 @@ test('hidden progress keeps the same response through a question, including the 
   await card.finish()
   assert.equal(calls.filter(call => call.body?.msg_type).length, 1)
   const final = calls.at(-1).body.card.data
-  assert.match(final, /思考 2 轮/)
-  assert.match(final, /工具调用 1 次 · 成功 1 次/)
+  assert.match(final, /💭 2 · 🔧 1 · ✅ 1 · ❌ 0/)
   assert.doesNotMatch(JSON.stringify(calls), /提问旁白|思考内容|ask_user_question/)
 })
 
