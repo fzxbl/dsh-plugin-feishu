@@ -40,6 +40,11 @@ test('隐藏过程时停止在分隔线上方，未配置链接也能刷新底�
   assert.doesNotMatch(JSON.stringify(card), /<at /)
 })
 
+test('中断卡没有用量时，状态仍在分隔线下方', () => {
+  const card = buildCard({ status: 'stopped', note: '请重新提问', statusLine: '⛔ 已中断 · 服务重启' })
+  assert.deepEqual(card.body.elements.map(e => e.element_id || e.tag), ['content', 'hr', 'status'])
+})
+
 test('running 卡片开启流式并指定正文元件 id', () => {
   const card = buildCard({ status: 'running', title: '提问 · 123456', body: '第一段', streaming: true })
   assert.equal(card.schema, '2.0')

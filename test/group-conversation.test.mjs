@@ -243,7 +243,7 @@ for (const groupReplyMode of ['quote', 'thread']) {
     const elements = JSON.parse(calls.at(-1).body.card.data).body.elements
     assert.equal(elements[0].content.includes('<at id=ou_asker>'), groupReplyMode === 'quote')
     assert.equal(elements.find(e => e.element_id === 'content').content, '最终答案')
-    assert.match(elements.at(-1).text.content, /上下文 1,200 \/ 10,000（12%） · 模型 selected-model/)
+    assert.match(elements.at(-1).text.content, /上下文 1\.2k\/ 10k（12%） · selected-model/)
     assert.doesNotMatch(JSON.stringify(calls), /思考内容|废稿|旁白|bash|readFile|secret-|执行过程|progress_panel/)
   })
 }
@@ -278,7 +278,7 @@ for (const [finalOnly, chatType, key] of [[true, 'group', 'oc_group:u:ou_asker']
     const card = bridge.cards.get(key)
     await card.start()
     const running = JSON.parse(calls[0].body.data)
-    assert.doesNotMatch(calls[0].body.data, /card_link|本轮 Token|<at /)
+    assert.doesNotMatch(calls[0].body.data, /card_link|Token |<at /)
     assert.equal(running.body.elements.at(-2).tag, 'hr')
     assert.equal(running.body.elements.filter(e => e.tag === 'hr').length, 1)
     const button = running.body.elements.at(-3)
@@ -304,12 +304,14 @@ for (const [finalOnly, chatType, key] of [[true, 'group', 'oc_group:u:ou_asker']
     const done = JSON.parse(calls.at(-1).body.card.data)
     assert.equal('card_link' in done, false)
     assert.equal(JSON.stringify(done).match(/<at id=ou_asker>/g)?.length ?? 0, chatType === 'group' ? 1 : 0)
-    assert.equal(done.body.elements.at(-2).tag, 'hr')
+    assert.deepEqual(done.body.elements.slice(-4).map(e => e.element_id || e.tag), ['content', 'hr', 'status', 'column_set'])
+    assert.equal(done.body.elements.filter(e => e.tag === 'hr').length, 1)
+    if (finalOnly) assert.match(done.body.elements.at(-2).content, /💭 0 · 🔧 1/)
     const footer = done.body.elements.at(-1)
     assert.equal(footer.tag, 'column_set')
     const usage = footer.columns[0].elements[0]
     assert.equal(usage.text.tag, 'plain_text')
-    assert.match(usage.text.content, /本轮 Token .*\n上下文 .*模型 /)
+    assert.match(usage.text.content, /^Token .*\n上下文 .* · /)
     const link = footer.columns[1].elements[0]
     assert.equal(link.tag, 'markdown')
     assert.deepEqual(link, runningLink)
@@ -351,7 +353,7 @@ test('plain text fallback follows group reply routing when a card is rejected', 
   step(bridge, 0, '完成')
   await bridge.cards.get('key').finish()
   assert.equal(calls[0].url.pathname, '/open-apis/im/v1/messages/om_question/reply')
-  assert.match(JSON.parse(calls[0].body.content).text, /^<at user_id="ou_asker"><\/at> 完成\n\n本轮 Token/)
+  assert.match(JSON.parse(calls[0].body.content).text, /^<at user_id="ou_asker"><\/at> 完成\n\nToken /)
 })
 
 test('final-only failure never exposes a draft', async () => {
@@ -732,7 +734,7 @@ test('missing CardKit permission falls back to one static answer card, retaining
   assert.equal(calls[0].body.msg_type, 'interactive')
   const elements = JSON.parse(calls[0].body.content).body.elements
   assert.equal(elements.find(e => e.element_id === 'content').content, '完成')
-  assert.match(elements.at(-1).text.content, /本轮 Token 1,032.*\n上下文 1,024 \/ 2,048（50%） · 模型 actual/)
+  assert.equal(elements.at(-1).text.content, 'Token 1k（输入 1k · 输出 8）\n上下文 1k/ 2k（50%） · actual')
 })
 
 test('hidden errors never forward raw upstream tool diagnostics', async () => {

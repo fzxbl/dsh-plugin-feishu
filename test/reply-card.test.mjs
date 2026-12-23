@@ -592,7 +592,7 @@ test('隐藏过程时，卡片按心跳更新且不发送中间文本、工具�
   await card.finish()
   const final = api.calls.at(-1)[2]
   assert.match(contentOf(final), /没有可显示/)
-  assert.match(final.body.elements.at(-1).text.content, /本轮 Token 112/)
+  assert.match(final.body.elements.at(-1).text.content, /^Token 112/)
   assert.doesNotMatch(JSON.stringify(api.calls), /private|隐藏旁白|不应展示的推理|执行过程/)
   assert.equal(card.heartbeatTimer, undefined)
   assert.equal(card.timer, undefined)
@@ -617,7 +617,34 @@ test('隐藏模式用一行图标展示统计和耗时，收尾沿用相同格�
   assert.match(card.statusLine(), /1h 8m 3s/)
   now = 483000
   await card.finish()
-  assert.equal(api.calls.at(-1)[2].body.elements.find(e => e.element_id === 'status').content, line)
+  const elements = api.calls.at(-1)[2].body.elements
+  assert.deepEqual(elements.map(e => e.element_id || e.tag), ['content', 'hr', 'status', 'usage'])
+  assert.equal(elements[2].content, line)
+  assert.equal(elements[2].text_size, 'notation')
+})
+
+test('完成卡简写用量和上下文，模型直接显示名称', async () => {
+  const api = makeApi()
+  const card = makeCard(api, {
+    finalOnly: true,
+    readContext: () => ({ model: 'deepseek-v4.1-flash-1017', projectedTokens: 14_521, contextWindow: 1_000_000 }),
+  })
+  modelStep(card, 0, 'a', '答案', { inputTokens: 14_448, outputTokens: 162 })
+  await card.finish()
+  assert.equal(api.calls.at(-1)[2].body.elements.at(-1).text.content,
+    'Token 14.6k（输入 14.4k · 输出 162）\n上下文 14.5k/ 1M（1%） · deepseek-v4.1-flash-1017')
+})
+
+test('用量跨单位时正确舍入，百分比仍按原始数值计算', async () => {
+  const api = makeApi()
+  const card = makeCard(api, {
+    finalOnly: true,
+    readContext: () => ({ projectedTokens: 1_049, contextWindow: 2_000 }),
+  })
+  modelStep(card, 0, 'a', '答案', { inputTokens: 999_950, outputTokens: 999 })
+  await card.finish()
+  assert.equal(api.calls.at(-1)[2].body.elements.at(-1).text.content,
+    'Token 1M（输入 1M · 输出 999）\n上下文 1k/ 2k（52%） · —')
 })
 
 for (const finalOnly of [true, false]) {
@@ -633,10 +660,10 @@ for (const finalOnly of [true, false]) {
     const final = api.calls.at(-1)[2]
     const elements = final.body.elements
     assert.equal(contentOf(final), '最终答案')
-    assert.equal(elements.at(-2).tag, 'hr')
-    assert.equal(elements.at(-1).text.content, '本轮 Token 1,200（输入 1,110 · 输出 90）\n上下文 1,000 / 10,000（10%） · 模型 model_v2')
+    assert.deepEqual(elements.slice(-4).map(e => e.element_id || e.tag), ['content', 'hr', 'status', 'usage'])
+    assert.equal(elements.at(-1).text.content, 'Token 1.2k（输入 1.1k · 输出 90）\n上下文 1k/ 10k（10%） · model_v2')
     if (finalOnly) {
-      assert.match(elements[0].content, /💭 2 · 🔧 0 · ✅ 0 · ❌ 0/)
+      assert.match(elements.at(-2).content, /💭 2 · 🔧 0 · ✅ 0 · ❌ 0/)
       assert.doesNotMatch(JSON.stringify(api.calls), /旁白|废稿|不应展示的推理/)
     }
   })
@@ -650,7 +677,7 @@ test('缺失用量不复用前一步的数值，真实的零仍显示为零', as
   await card.finish()
   const footer = api.calls.at(-1)[2].body.elements.at(-1).text.content
   assert.match(footer, /输入 100 · 输出 0.*部分/)
-  assert.match(footer, /上下文 — \/ — · 模型 —/)
+  assert.match(footer, /上下文 —\/ — · —/)
 })
 
 test('隐藏模式在停止、故障和看门狗中断时不会发布未提交的正文', async () => {
@@ -664,6 +691,7 @@ test('隐藏模式在停止、故障和看门狗中断时不会发布未提交�
     if (status === 'interrupted') await card.forceInterrupt()
     else await card.finish({ status })
     assert.equal(api.calls.at(-1)[0], 'updateCard')
+    assert.deepEqual(api.calls.at(-1)[2].body.elements.map(e => e.element_id || e.tag), ['content', 'hr', 'status', 'usage'])
     assert.doesNotMatch(JSON.stringify(api.calls), /绝密草稿|privateTool/)
     assert.equal(card.heartbeatTimer, undefined)
   }
@@ -683,7 +711,7 @@ test('隐藏模式等正在发送的卡片和最后一次心跳完成，更新�
   gate.resolve()
   await finishing
   assert.deepEqual(api.calls.map(call => call[0]), ['createCard', 'sendCard', 'status', 'closeStreaming', 'sendText'])
-  assert.match(api.calls.at(-1)[2], /答案\n\n本轮 Token 13/)
+  assert.match(api.calls.at(-1)[2], /答案\n\nToken 13/)
 })
 
 test('先收到结束事件再发完进度卡时，等待原卡并过滤含工具块的前言', async () => {
