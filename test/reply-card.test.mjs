@@ -549,3 +549,138 @@ test('传了 ns 时，建卡的停止按钮带上 ns', async () => {
   const button = created.body.elements.find((element) => element.tag === 'button')
   assert.deepEqual(button.value, { dshstop: 'oc_1', ns: 'dsh' })
 })
+
+function modelStep(card, step, attemptId, text, usage, reason = 'stop', outcome = 'committed') {
+  card.onFrame({ type: 'start', turn: 7, step, attemptId })
+  const chunk = chunk => card.onFrame({ type: 'chunk', attemptId, chunk })
+  chunk({ type: 'reasoning-delta', index: 0, text: '不应展示的推理' })
+  chunk({ type: 'text-delta', index: 1, text })
+  if (usage) {
+    chunk({ type: 'usage', usage: { inputTokens: 1, outputTokens: 1 } })
+    chunk({ type: 'usage', usage })
+  }
+  chunk({ type: 'finish', reason: { kind: reason } })
+  card.onFrame({ type: 'end', attemptId, outcome: { kind: outcome } })
+}
+
+test('隐藏过程时，卡片按心跳更新且不发送中间文本、工具或推理，结束后停止刷新', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
+  const api = makeApi()
+  api.putCardStatus = async (...args) => api.calls.push(['status', ...args])
+  let now = 0
+  const card = makeCard(api, { finalOnly: true, intervalMs: 700, now: () => now, key: 'oc_1' })
+  await card.start()
+  modelStep(card, 0, 'first', '隐藏旁白', { inputTokens: 100, outputTokens: 12 }, 'tool-calls')
+  const call = { name: 'privateTool', arguments: 'privateArgs', callId: 'x' }
+  card.trackToolCall(call)
+  card.trackToolCall(call)
+  card.trackToolCall({ ...call, callId: 'y' })
+  card.trackToolCall({ ...call, callId: 'z' })
+  card.trackToolResult({ callId: 'unknown', ok: true })
+  card.trackToolResult({ callId: 'x', ok: true })
+  card.trackToolResult({ callId: 'x', ok: false })
+  card.trackToolResult({ message: { toolCallId: 'y', isError: true, content: 'privateResult' } })
+  t.mock.timers.tick(700)
+  await card.writes
+  assert.equal(api.calls.filter(([op]) => op === 'status').length, 1)
+  assert.match(api.calls.at(-1)[2], /思考 1 轮\n工具调用 3 次 · 成功 1 次 · 失败 1 次/)
+  now = 15000
+  t.mock.timers.tick(14300)
+  await card.writes
+  assert.match(api.calls.at(-1)[2], /已用 00:15/)
+  assert.deepEqual(api.calls.map(([op]) => op), ['createCard', 'sendCard', 'status', 'status'])
+  await card.finish()
+  const final = api.calls.at(-1)[2]
+  assert.match(contentOf(final), /没有可显示/)
+  assert.match(final.body.elements.at(-1).text.content, /本轮 Token 112/)
+  assert.doesNotMatch(JSON.stringify(api.calls), /private|隐藏旁白|不应展示的推理|执行过程/)
+  assert.equal(card.heartbeatTimer, undefined)
+  assert.equal(card.timer, undefined)
+})
+
+for (const finalOnly of [true, false]) {
+  test('底部累计每次已提交的用量，重试和重复结束帧不重复计数，finalOnly=' + finalOnly, async () => {
+    const api = makeApi()
+    const card = makeCard(api, { finalOnly, readContext: () => ({ model: 'model_v2', contextWindow: 10000 }) })
+    await card.start()
+    modelStep(card, 0, 'a', '旁白', { inputTokens: 100, outputTokens: 40, cacheReadTokens: 10, reasoningTokens: 20 }, 'tool-calls')
+    modelStep(card, 1, 'b', '废稿', { inputTokens: 9999, outputTokens: 9999 }, 'error', 'abandoned')
+    modelStep(card, 1, 'c', '最终答案', { inputTokens: 800, cacheReadTokens: 150, cacheWriteTokens: 50, outputTokens: 50 })
+    card.onFrame({ type: 'end', attemptId: 'c', outcome: { kind: 'committed' } })
+    await card.finish()
+    const final = api.calls.at(-1)[2]
+    const elements = final.body.elements
+    assert.equal(contentOf(final), '最终答案')
+    assert.equal(elements.at(-2).tag, 'hr')
+    assert.equal(elements.at(-1).text.content, '本轮 Token 1,200（输入 1,110 · 输出 90）\n上下文 1,000 / 10,000（10%） · 模型 model_v2')
+    if (finalOnly) {
+      assert.match(elements[0].content, /思考 2 轮/)
+      assert.doesNotMatch(JSON.stringify(api.calls), /旁白|废稿|不应展示的推理/)
+    }
+  })
+}
+
+test('缺失用量不复用前一步的数值，真实的零仍显示为零', async () => {
+  const api = makeApi()
+  const card = makeCard(api, { finalOnly: true })
+  modelStep(card, 0, 'a', '旁白', { inputTokens: 100, outputTokens: 0 }, 'tool-calls')
+  modelStep(card, 1, 'b', '结论')
+  await card.finish()
+  const footer = api.calls.at(-1)[2].body.elements.at(-1).text.content
+  assert.match(footer, /输入 100 · 输出 0.*部分/)
+  assert.match(footer, /上下文 — \/ — · 模型 —/)
+})
+
+test('隐藏模式在停止、故障和看门狗中断时不会发布未提交的正文', async () => {
+  for (const status of ['stopped', 'failed', 'interrupted']) {
+    const api = makeApi()
+    const card = makeCard(api, { finalOnly: true, retryBaseMs: 0 })
+    await card.start()
+    card.onFrame({ type: 'start', step: 0, turn: 1 })
+    card.onFrame({ type: 'chunk', chunk: { type: 'text-delta', text: '绝密草稿' } })
+    card.trackToolCall({ callId: 'x', name: 'privateTool' })
+    if (status === 'interrupted') await card.forceInterrupt()
+    else await card.finish({ status })
+    assert.equal(api.calls.at(-1)[0], 'updateCard')
+    assert.doesNotMatch(JSON.stringify(api.calls), /绝密草稿|privateTool/)
+    assert.equal(card.heartbeatTimer, undefined)
+  }
+})
+
+test('隐藏模式等正在发送的卡片和最后一次心跳完成，更新失败时文本仍含答案和统计', async () => {
+  const api = makeApi()
+  const gate = Promise.withResolvers()
+  api.putCardStatus = async () => { await gate.promise; api.calls.push(['status']) }
+  api.updateCard = async () => { throw new Error('rejected') }
+  const card = makeCard(api, { finalOnly: true, retryBaseMs: 0 })
+  await card.start()
+  modelStep(card, 0, 'a', '答案', { inputTokens: 10, outputTokens: 3 })
+  void card.flushNow()
+  await Promise.resolve()
+  const finishing = card.finish()
+  gate.resolve()
+  await finishing
+  assert.deepEqual(api.calls.map(call => call[0]), ['createCard', 'sendCard', 'status', 'closeStreaming', 'sendText'])
+  assert.match(api.calls.at(-1)[2], /答案\n\n本轮 Token 13/)
+})
+
+test('先收到结束事件再发完进度卡时，等待原卡并过滤含工具块的前言', async () => {
+  const api = makeApi()
+  const gate = Promise.withResolvers()
+  const send = api.sendCard
+  api.sendCard = async (...args) => { await gate.promise; return send(...args) }
+  const card = makeCard(api, { finalOnly: true })
+  void card.start()
+  await Promise.resolve()
+  card.onFrame({ type: 'start', step: 0, turn: 1 })
+  card.onFrame({ type: 'chunk', chunk: { type: 'text-delta', text: '工具前言' } })
+  card.onFrame({ type: 'chunk', chunk: { type: 'block-end', index: 1, block: { type: 'tool-call', name: 'private' } } })
+  card.onFrame({ type: 'end', outcome: { kind: 'committed', eventType: 'assistant/message' } })
+  const finishing = card.finish()
+  await Promise.resolve()
+  assert.deepEqual(api.calls.map(call => call[0]), ['createCard'])
+  gate.resolve()
+  await finishing
+  assert.deepEqual(api.calls.map(call => call[0]), ['createCard', 'sendCard', 'closeStreaming', 'updateCard'])
+  assert.doesNotMatch(JSON.stringify(api.calls), /工具前言|private/)
+})
