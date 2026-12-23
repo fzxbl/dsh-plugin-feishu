@@ -632,12 +632,16 @@ test('完成卡左右各两行，窗口和模型直接显示数值和名称', as
   })
   modelStep(card, 0, 'a', '答案', { inputTokens: 26_730, outputTokens: 70 })
   await card.finish()
-  const elements = api.calls.at(-1)[2].body.elements
+  const final = api.calls.at(-1)[2]
+  const elements = final.body.elements
   assert.deepEqual(elements.map(e => e.element_id || e.tag), ['content', 'hr', 'column_set'])
   const [left, right] = elements.at(-1).columns
   assert.equal(left.elements.length, 2)
   assert.match(left.elements[0].content, /💭 1 · 🔧 0 · ✅ 0 · ❌ 0/)
   assert.equal(left.elements[1].text.content, '26.8k/ 1M（3%） · deepseek-v4.1-flash-1017')
+  assert.deepEqual(final.config.style.text_size[left.elements[1].text.text_size],
+    { default: 'notation', pc: 'notation', mobile: 'x-small' })
+  assert.equal(left.elements[0].text_size, 'notation')
   assert.equal(right.elements[0].content.split('\n').length, 2)
 })
 
