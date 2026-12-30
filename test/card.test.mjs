@@ -48,6 +48,7 @@ test('中断卡没有用量时，状态仍在分隔线下方', () => {
 test('running 卡片开启流式并指定正文元件 id', () => {
   const card = buildCard({ status: 'running', title: '提问 · 123456', body: '第一段', streaming: true })
   assert.equal(card.schema, '2.0')
+  assert.equal(card.config.width_mode, 'fill')
   assert.equal(card.config.streaming_mode, true)
   assert.equal(card.config.update_multi, true)
   assert.ok(card.config.streaming_config.print_frequency_ms.default > 0)
@@ -60,6 +61,7 @@ test('running 卡片开启流式并指定正文元件 id', () => {
 
 test('终态卡片不开启流式，标题回落到状态默认值', () => {
   const done = buildCard({ status: 'done', body: '完成', streaming: true })
+  assert.equal(done.config.width_mode, 'fill')
   assert.equal(done.config.streaming_mode, false)
   assert.equal(done.config.streaming_config, undefined)
   assert.equal(done.header.template, 'green')

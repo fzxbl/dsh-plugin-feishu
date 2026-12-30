@@ -13,7 +13,7 @@ const questions = [
 
 test('卡片包含题干、备注与按选项生成的按钮', () => {
   const card = buildQuestionCard({ questions, requestId: 'r1' })
-  assert.equal(card.config.wide_screen_mode, true)
+  assert.equal(card.config.width_mode, 'fill')
   assert.equal(card.header.title.content, QUESTION_CARD_TITLE)
 
   const action = card.elements.find((element) => element.tag === 'action')
