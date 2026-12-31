@@ -363,7 +363,7 @@ test('stop button on a pushed schedule card cancels the watched agent', async ()
 
   const stopped = await bridge.stopTurn(key)
   assert.equal(stopped, true)
-  assert.equal(agentA.cancelled.length, 1)
+  assert.deepEqual(agentA.cancelled, [{ kind: 'user' }])
   assert.deepEqual(posted[0].card.finished, [{ status: 'stopped' }])
 })
 

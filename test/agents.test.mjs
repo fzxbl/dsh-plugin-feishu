@@ -325,6 +325,20 @@ test('借用的会话被网页关掉后，下一条消息自动按映射恢复',
   assert.equal(pool.isBorrowed('chat-1'), false)
 })
 
+test('停止、重置和插件卸载向 DSH 传递结构化中断原因', async () => {
+  const { pool } = makePool({ provider: 'p', model: 'm' })
+  const causes = []
+  for (const key of ['stop', 'new', 'dispose']) {
+    await pool.resolve(key)
+    Object.assign(pool.get(key).agent, { status: 'running', cancel: reason => causes.push(reason) })
+  }
+  assert.equal(pool.cancel('stop'), true)
+  pool.release('stop')
+  await pool.destroy('new')
+  pool.disposeAll()
+  assert.deepEqual(causes, [{ kind: 'user' }, { kind: 'user' }, { kind: 'disposed' }])
+})
+
 test('/new 对借用的会话只解除绑定，不中断网页端那一轮', async () => {
   let cancelled = false
   const shared = {
